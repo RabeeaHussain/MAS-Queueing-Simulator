@@ -1,201 +1,467 @@
+
 using QueueingSuite.Core.Simulation;
 
 namespace QueueingSuite.Core.Models;
 
-/// <summary>Everything the discrete-event engine needs for one run.</summary>
+/// <summary>
+/// Stores all configuration settings required to execute one queueing simulation.
+/// The simulation engine reads this object to determine the queueing model,
+/// arrival and service distributions, number of customers, and scheduling discipline.
+/// </summary>
 public sealed record SimulationConfig
 {
-    public ModelKind Model { get; init; } = ModelKind.MM1;
-    /// <summary>Number of identical servers c (1 for M/M/1, M/G/1, G/G/1).</summary>
-    public int Servers { get; init; } = 1;
-    /// <summary>Distribution of INTER-arrival times.</summary>
-    public required IDistribution Arrival { get; init; }
-    /// <summary>Distribution of service times.</summary>
-    public required IDistribution Service { get; init; }
-    /// <summary>Total customers generated.</summary>
-    public int Customers { get; init; } = 10_000;
-    /// <summary>The first <c>Warmup</c> customers are simulated but excluded from the statistics.</summary>
-    public int Warmup { get; init; } = 0;
-    /// <summary>Random seed; null = pick one at random (it is returned in the result so the run can be reproduced).</summary>
-    public int? Seed { get; init; }
-    /// <summary>Record arrival / start / departure events for the animation.</summary>
-    public bool LogEvents { get; init; } = true;
-    public int MaxLoggedEvents { get; init; } = 30_000;
     /// <summary>
-    /// Keep the per-customer rows and queue series in the result. Replications beyond the first switch this off
-    /// (only their summary statistics are needed), which keeps memory flat for many replications.
+    /// Determines how waiting customers are selected for service.
+    /// FCFS processes customers in arrival order.
+    /// Priority processes higher-priority customers before lower-priority customers.
+    /// </summary>
+    public QueueDiscipline Discipline { get; init; } = QueueDiscipline.FCFS;
+
+    /// <summary>
+    /// Specifies the queueing model being simulated:
+    /// M/M/1, M/M/c, M/G/1, or G/G/1.
+    /// </summary>
+    public ModelKind Model { get; init; } = ModelKind.MM1;
+
+    /// <summary>
+    /// Number of parallel servers in the system.
+    /// Only M/M/c supports multiple servers; other models use one server.
+    /// </summary>
+    public int Servers { get; init; } = 1;
+
+    /// <summary>
+    /// Probability distribution used to generate customer inter-arrival times.
+    /// An inter-arrival time is the time between two consecutive customer arrivals.
+    /// </summary>
+    public required IDistribution Arrival { get; init; }
+
+    /// <summary>
+    /// Probability distribution used to generate customer service times.
+    /// </summary>
+    public required IDistribution Service { get; init; }
+
+    /// <summary>
+    /// Total number of customers generated during the simulation.
+    /// </summary>
+    public int Customers { get; init; } = 10_000;
+
+    /// <summary>
+    /// Number of initial customers excluded from statistical calculations.
+    /// These customers are still simulated to allow the system to reach steady state.
+    /// </summary>
+    public int Warmup { get; init; } = 0;
+
+    /// <summary>
+    /// Random seed used to generate reproducible simulation results.
+    /// If null, a random seed is selected automatically.
+    /// The selected seed is stored in the simulation result.
+    /// </summary>
+    public int? Seed { get; init; }
+
+    /// <summary>
+    /// Enables event logging for arrivals, service starts, and departures.
+    /// These events can be used for queue animations and visualizations.
+    /// </summary>
+    public bool LogEvents { get; init; } = true;
+
+    /// <summary>
+    /// Maximum number of events stored in the event log.
+    /// This limit helps prevent excessive memory usage during large simulations.
+    /// </summary>
+    public int MaxLoggedEvents { get; init; } = 30_000;
+
+    /// <summary>
+    /// Determines whether detailed customer records and queue-length data
+    /// should be stored in the simulation result.
+    /// Trace storage can be disabled for additional replications when
+    /// only summary statistics are required.
     /// </summary>
     public bool KeepTrace { get; init; } = true;
-    /// <summary>Optional original customer IDs (trace replay), one per customer in arrival order.</summary>
+
+    /// <summary>
+    /// Optional original customer IDs used when replaying real-world data.
+    /// IDs are provided in customer arrival order.
+    /// </summary>
     public IReadOnlyList<int>? CustomerIds { get; init; }
 }
 
-public enum SimEventType { Arrival, StartService, Departure }
-
-/// <summary>One entry of the event log. <c>Server</c> is -1 for arrivals that wait. Queue/InSystem are AFTER the event.</summary>
-public readonly record struct SimEvent(double Time, SimEventType Type, int CustomerId, int Server, int QueueLength, int InSystem);
-
-/// <summary>Per-customer trace row.</summary>
-public readonly record struct CustomerRecord(int Id, double Arrival, double Start, double End, int Server, bool IsWarmup)
+/// <summary>
+/// Defines the scheduling discipline used by the queueing system.
+/// </summary>
+public enum QueueDiscipline
 {
+    /// <summary>First-Come, First-Served scheduling.</summary>
+    FCFS,
+
+    /// <summary>Higher-priority customers are served before lower-priority customers.</summary>
+    Priority
+}
+
+/// <summary>
+/// Represents the different types of events that can occur
+/// during a discrete-event queueing simulation.
+/// </summary>
+public enum SimEventType
+{
+    Arrival,
+    StartService,
+    Departure
+}
+
+/// <summary>
+/// Represents one event recorded during the simulation.
+/// Server is -1 when a customer arrives but must wait in the queue.
+/// QueueLength and InSystem represent system values after the event occurs.
+/// </summary>
+public readonly record struct SimEvent(
+    double Time,
+    SimEventType Type,
+    int CustomerId,
+    int Server,
+    int QueueLength,
+    int InSystem);
+
+/// <summary>
+/// Stores the complete simulation history of an individual customer.
+/// It records arrival, service start, service completion, assigned server,
+/// warm-up status, and customer priority.
+/// </summary>
+public readonly record struct CustomerRecord(
+    int Id,
+    double Arrival,
+    double Start,
+    double End,
+    int Server,
+    bool IsWarmup,
+    int Priority = 2)
+{
+    /// <summary>
+    /// Total time the customer spent waiting before receiving service.
+    /// </summary>
     public double Wait => Start - Arrival;
+
+    /// <summary>
+    /// Actual time required to serve the customer.
+    /// </summary>
     public double Service => End - Start;
+
+    /// <summary>
+    /// Total time spent in the system, including waiting and service.
+    /// </summary>
     public double TimeInSystem => End - Arrival;
 }
 
-/// <summary>Output of one simulation run (or one trace replay).</summary>
+/// <summary>
+/// Contains the complete output of one simulation run or real-world trace replay.
+/// Stores customer records, performance measurements, server utilization,
+/// queue statistics, state probabilities, and recorded simulation events.
+/// </summary>
 public sealed class SimulationResult
 {
+    /// <summary>Queueing model used for this simulation.</summary>
     public required ModelKind Model { get; init; }
+
+    /// <summary>Scheduling discipline used: FCFS or Priority.</summary>
+    public required QueueDiscipline Discipline { get; init; }
+
+    /// <summary>Number of servers used in the simulation.</summary>
     public required int Servers { get; init; }
+
+    /// <summary>Actual random seed used, allowing the run to be reproduced.</summary>
     public required int SeedUsed { get; init; }
+
+    /// <summary>Total number of customers generated.</summary>
     public required int TotalCustomers { get; init; }
+
+    /// <summary>Number of initial warm-up customers excluded from statistics.</summary>
     public required int Warmup { get; init; }
+
+    /// <summary>Detailed arrival, service, and departure records for customers.</summary>
     public required CustomerRecord[] Customers { get; init; }
 
-    /// <summary>Customers included in the statistics (all minus warm-up).</summary>
+    /// <summary>Number of customers included in the statistical calculations.</summary>
     public required int CustomersServed { get; init; }
-    /// <summary>Observation window [StartTime, EndTime].</summary>
+
+    /// <summary>Beginning of the observation window.</summary>
     public required double StartTime { get; init; }
+
+    /// <summary>End of the observation window.</summary>
     public required double EndTime { get; init; }
+
+    /// <summary>Total duration of the observation window.</summary>
     public double ObservedTime => EndTime - StartTime;
 
-    /// <summary>Time-weighted mean number in system = (integral of N(t) dt) / observed time.</summary>
+    /// <summary>
+    /// L: Time-average number of customers in the entire system.
+    /// Includes both waiting and currently served customers.
+    /// </summary>
     public required double L { get; init; }
-    /// <summary>Time-weighted mean number in queue.</summary>
+
+    /// <summary>Lq: Time-average number of customers waiting in the queue.</summary>
     public required double Lq { get; init; }
-    /// <summary>Mean time in system over counted customers.</summary>
+
+    /// <summary>W: Average total time a customer spends in the system.</summary>
     public required double W { get; init; }
-    /// <summary>Mean wait in queue over counted customers.</summary>
+
+    /// <summary>Wq: Average time a customer spends waiting before service.</summary>
     public required double Wq { get; init; }
-    /// <summary>Total busy time / (c * observed time).</summary>
+
+    /// <summary>
+    /// Overall server utilization:
+    /// total busy time divided by the total available server time.
+    /// </summary>
     public required double Utilization { get; init; }
+
+    /// <summary>Individual utilization values for each server.</summary>
     public required double[] ServerUtilization { get; init; }
+
+    /// <summary>Maximum number of customers waiting in the queue at one time.</summary>
     public required int MaxQueue { get; init; }
-    /// <summary>Fraction of counted customers that had to wait (estimate of P(wait) / Erlang C).</summary>
+
+    /// <summary>Fraction of customers who had to wait before receiving service.</summary>
     public required double PWait { get; init; }
-    /// <summary>Fraction of time the system was empty (estimate of P0).</summary>
+
+    /// <summary>Fraction of observation time during which the system was empty.</summary>
     public required double P0 { get; init; }
-    /// <summary>Time spent with exactly n customers in the system (index n), within the observation window.</summary>
+
+    /// <summary>
+    /// Total time spent in each system state.
+    /// Index n represents the time during which exactly n customers were in the system.
+    /// </summary>
     public required double[] StateTime { get; init; }
-    /// <summary>Number in system seen by each arriving customer (index = customer order). Used for PASTA checks.</summary>
+
+    /// <summary>
+    /// Number of customers already in the system when each new customer arrives.
+    /// Used for checking arrival-related statistical properties such as PASTA.
+    /// </summary>
     public required int[] SeenByArrival { get; init; }
 
-    /// <summary>Step series of the number waiting in queue: value QueueValues[i] holds from QueueTimes[i].</summary>
+    /// <summary>
+    /// Time points at which the queue length changes.
+    /// </summary>
     public required double[] QueueTimes { get; init; }
+
+    /// <summary>
+    /// Queue length corresponding to each entry in QueueTimes.
+    /// QueueValues[i] applies from QueueTimes[i] until the next change.
+    /// </summary>
     public required int[] QueueValues { get; init; }
 
+    /// <summary>Chronological list of recorded simulation events.</summary>
     public required IReadOnlyList<SimEvent> Events { get; init; }
+
+    /// <summary>Indicates whether the event log exceeded its configured size limit.</summary>
     public required bool EventsTruncated { get; init; }
 
-    /// <summary>Estimated time-average P(n) from the state-time histogram.</summary>
+    /// <summary>
+    /// Calculates the estimated probability of finding n customers in the system.
+    /// Each state's total time is divided by the complete observation time.
+    /// </summary>
     public double[] StateProbabilities
     {
         get
         {
             double total = StateTime.Sum();
-            return total > 0 ? StateTime.Select(t => t / total).ToArray() : new double[StateTime.Length];
+
+            return total > 0
+                ? StateTime.Select(t => t / total).ToArray()
+                : new double[StateTime.Length];
         }
     }
 
-    /// <summary>Counted customers only.</summary>
-    public IEnumerable<CustomerRecord> Counted => Customers.Where(c => !c.IsWarmup);
+    /// <summary>
+    /// Returns customer records excluding the initial warm-up customers.
+    /// These are the records used for normal performance statistics.
+    /// </summary>
+    public IEnumerable<CustomerRecord> Counted =>
+        Customers.Where(c => !c.IsWarmup);
 
-    /// <summary>Running mean of the wait over customers 1..i (counted customers) - shows convergence to theory.</summary>
+    /// <summary>
+    /// Calculates the cumulative average waiting time.
+    /// Each element represents the average wait from the first counted
+    /// customer up to that customer's position in the simulation.
+    /// </summary>
     public double[] CumulativeAverageWait()
     {
-        var counted = Customers.Where(c => !c.IsWarmup).ToArray();
+        var counted = Customers
+            .Where(c => !c.IsWarmup)
+            .ToArray();
+
         var result = new double[counted.Length];
         double sum = 0;
+
         for (int i = 0; i < counted.Length; i++)
         {
             sum += counted[i].Wait;
             result[i] = sum / (i + 1);
         }
+
         return result;
     }
 
     /// <summary>
-    /// Running mean of the wait, sampled at no more than <paramref name="maxPoints"/> customer indices (always includes the last).
-    /// Runs in O(n) without allocating an n-sized array, so it is cheap even for millions of customers.
+    /// Calculates cumulative average waiting time at selected customer indices.
+    /// Sampling reduces the number of points needed for charts when simulations
+    /// contain a very large number of customers.
     /// </summary>
-    public (int Index, double Average)[] CumulativeAverageWaitSampled(int maxPoints = 3000)
+    /// <param name="maxPoints">Approximate maximum number of chart points.</param>
+    public (int Index, double Average)[] CumulativeAverageWaitSampled(
+        int maxPoints = 3000)
     {
         int n = TotalCustomers - Warmup;
-        if (n <= 0 || Customers.Length == 0) return Array.Empty<(int, double)>();
+
+        if (n <= 0 || Customers.Length == 0)
+            return Array.Empty<(int, double)>();
+
         int stride = Math.Max(1, n / maxPoints);
+
         var points = new List<(int, double)>(maxPoints + 2);
         double sum = 0;
+
         for (int i = 0; i < n; i++)
         {
             sum += Customers[Warmup + i].Wait;
-            if ((i + 1) % stride == 0 || i == n - 1) points.Add((i + 1, sum / (i + 1)));
+
+            // Store a point after each sampling interval and always include the last customer.
+            if ((i + 1) % stride == 0 || i == n - 1)
+                points.Add((i + 1, sum / (i + 1)));
         }
+
         return points.ToArray();
     }
 
     /// <summary>
-    /// Histogram of waits of counted customers with equal-width bins on [0, cut], where cut is the 99.5th percentile
-    /// (found from a fine 4000-bin pre-histogram, so no sort is needed: O(n)). Waits above cut are left out of the bars.
+    /// Creates a histogram of customer waiting times.
+    /// The histogram uses equal-width bins and limits the displayed range
+    /// to approximately the 99.5th percentile to reduce the effect of extreme outliers.
     /// </summary>
+    /// <param name="bins">Number of histogram intervals.</param>
     public WaitHistogram BuildWaitHistogram(int bins = 30)
     {
         double max = 0;
-        int total = 0, zero = 0;
+        int total = 0;
+        int zero = 0;
+
+        // Find the maximum waiting time and count customers who did not wait.
         for (int i = Warmup; i < Customers.Length; i++)
         {
             double w = Customers[i].Wait;
-            if (w > max) max = w;
-            if (w <= 1e-12) zero++;
+
+            if (w > max)
+                max = w;
+
+            if (w <= 1e-12)
+                zero++;
+
             total++;
         }
-        if (total == 0 || max <= 1e-12)
-            return new WaitHistogram(new int[bins], 0, total == 0 ? 0 : 1.0, total);
 
+        // Handle empty datasets or cases where every customer starts immediately.
+        if (total == 0 || max <= 1e-12)
+        {
+            return new WaitHistogram(
+                new int[bins],
+                0,
+                total == 0 ? 0 : 1.0,
+                total);
+        }
+
+        // Build a fine-grained histogram to estimate the 99.5th percentile
+        // without sorting the complete customer dataset.
         const int fine = 4000;
+
         var pre = new int[fine];
         double fineWidth = max / fine;
+
         for (int i = Warmup; i < Customers.Length; i++)
-            pre[Math.Min(fine - 1, (int)(Customers[i].Wait / fineWidth))]++;
-        long target = (long)Math.Ceiling(total * 0.995), cum = 0;
+        {
+            int index = Math.Min(
+                fine - 1,
+                (int)(Customers[i].Wait / fineWidth));
+
+            pre[index]++;
+        }
+
+        // Locate the approximate percentile cutoff using cumulative frequencies.
+        long target = (long)Math.Ceiling(total * 0.995);
+        long cum = 0;
         int cutBin = fine - 1;
+
         for (int b = 0; b < fine; b++)
         {
             cum += pre[b];
-            if (cum >= target) { cutBin = b; break; }
+
+            if (cum >= target)
+            {
+                cutBin = b;
+                break;
+            }
         }
+
         double cut = (cutBin + 1) * fineWidth;
 
+        // Build the final histogram using the calculated cutoff.
         var counts = new int[bins];
         double width = cut / bins;
+
         for (int i = Warmup; i < Customers.Length; i++)
         {
             double w = Customers[i].Wait;
-            if (w > cut) continue;
-            counts[Math.Min(bins - 1, (int)(w / width))]++;
+
+            // Values above the cutoff are excluded from the displayed bars.
+            if (w > cut)
+                continue;
+
+            int index = Math.Min(
+                bins - 1,
+                (int)(w / width));
+
+            counts[index]++;
         }
-        return new WaitHistogram(counts, cut, zero / (double)total, total);
+
+        return new WaitHistogram(
+            counts,
+            cut,
+            zero / (double)total,
+            total);
     }
 
-    /// <summary>Realised inter-arrival times of ALL generated customers (first one measured from time 0).</summary>
+    /// <summary>
+    /// Calculates the actual inter-arrival times observed during the simulation.
+    /// The first customer's arrival time is measured from time zero.
+    /// </summary>
     public double[] InterArrivalTimes()
     {
-        var r = new double[Customers.Length];
-        double prev = 0;
-        for (int i = 0; i < r.Length; i++)
+        var result = new double[Customers.Length];
+        double previous = 0;
+
+        for (int i = 0; i < result.Length; i++)
         {
-            r[i] = Customers[i].Arrival - prev;
-            prev = Customers[i].Arrival;
+            result[i] = Customers[i].Arrival - previous;
+            previous = Customers[i].Arrival;
         }
-        return r;
+
+        return result;
     }
 
-    /// <summary>Realised service times of ALL generated customers.</summary>
-    public double[] ServiceTimes() => Customers.Select(c => c.Service).ToArray();
+    /// <summary>
+    /// Returns the actual service duration recorded for every customer.
+    /// </summary>
+    public double[] ServiceTimes() =>
+        Customers.Select(c => c.Service).ToArray();
 }
 
-/// <summary>Equal-width waiting-time histogram: bin i covers [i*Cut/bins, (i+1)*Cut/bins).</summary>
-public sealed record WaitHistogram(int[] Counts, double Cut, double ZeroShare, int Total)
+/// <summary>
+/// Stores the frequency distribution of customer waiting times.
+/// Counts[i] represents the number of customers in histogram bin i.
+/// </summary>
+public sealed record WaitHistogram(
+    int[] Counts,
+    double Cut,
+    double ZeroShare,
+    int Total)
 {
-    public double BinWidth => Counts.Length > 0 ? Cut / Counts.Length : 0;
+    /// <summary>Calculates the width of each histogram interval.</summary>
+    public double BinWidth =>
+        Counts.Length > 0 ? Cut / Counts.Length : 0;
 }
