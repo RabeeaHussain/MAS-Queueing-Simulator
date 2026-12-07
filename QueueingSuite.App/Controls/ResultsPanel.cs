@@ -134,7 +134,8 @@ internal sealed class ResultsPanel : UserControl
         var lines = new List<string>();
         if (!a.IsStable && a.Message is not null) lines.Add(a.Message);
         lines.AddRange(run.Warnings.Where(w => a.IsStable || !w.Contains("unstable")));
-        if (!a.IsExact && a.IsStable) lines.Add("G/G/1 has no exact formula: Kingman's result is an approximation, so a gap to the simulation is expected.");
+        if (!a.IsExact && a.IsStable)
+            lines.Add($"{run.Inputs.Model.Label()} has no exact formula: {a.Method} results are approximate, so differences from simulation are expected.");
         ShowBanner(lines, !a.IsStable);
 
         // ---- workings ----

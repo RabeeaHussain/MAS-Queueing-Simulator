@@ -17,16 +17,16 @@ public sealed class AnalyticalResult
     public required double Rho { get; init; }
     /// <summary>True when rho &lt; 1 so steady-state formulas apply.</summary>
     public required bool IsStable { get; init; }
-    /// <summary>True for exact results (M/M/1, M/M/c, M/G/1); false for approximations (G/G/1 Kingman).</summary>
+    /// <summary>True for exact results; false for Allen-Cunneen and course G/G/1 approximations.</summary>
     public required bool IsExact { get; init; }
-    /// <summary>Short label, e.g. "Exact (Erlang C)" or "Approximation (Kingman)".</summary>
+    /// <summary>Short label describing the exact formula or approximation used.</summary>
     public required string Method { get; init; }
     /// <summary>Explanation when unstable, otherwise null.</summary>
     public string? Message { get; init; }
 
     /// <summary>Probability the system is empty.</summary>
     public double? P0 { get; init; }
-    /// <summary>Probability an arriving customer has to wait (Erlang C for M/M/c; rho for M/M/1 and M/G/1).</summary>
+    /// <summary>Probability an arriving customer has to wait when available analytically.</summary>
     public double? PWait { get; init; }
     /// <summary>Mean number in system.</summary>
     public double? L { get; init; }
@@ -37,7 +37,7 @@ public sealed class AnalyticalResult
     /// <summary>Mean wait in queue.</summary>
     public double? Wq { get; init; }
 
-    /// <summary>Steady-state P(n in system), when the model has a closed form (M/M/1, M/M/c); otherwise null.</summary>
+    /// <summary>Steady-state P(n in system), when the model has a closed form; otherwise null.</summary>
     public Func<int, double>? StateProbability { get; init; }
 
     /// <summary>Formulas with the typed numbers substituted, one line each, for the "Formula workings" panel.</summary>

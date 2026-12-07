@@ -283,7 +283,9 @@ internal sealed class SidebarPanel : Panel
             "M/M/1",
             "M/M/c",
             "M/G/1",
-            "G/G/1"
+            "G/G/1",
+            "M/G/c",
+            "G/G/c"
         });
 
         modelBox.SelectedIndex = 0;
@@ -752,13 +754,13 @@ internal sealed class SidebarPanel : Panel
             Mu = mu,
             Servers = (int)serversBox.Value,
 
-            ArrivalKind = model == ModelKind.GG1
+            ArrivalKind = model is ModelKind.GG1 or ModelKind.GGc
                 ? arrKind
                 : DistributionKind.Exponential,
 
             ArrivalCv = arrCv,
 
-            ServiceKind = model is ModelKind.MG1 or ModelKind.GG1
+            ServiceKind = model is ModelKind.MG1 or ModelKind.GG1 or ModelKind.MGc or ModelKind.GGc
                 ? svcKind
                 : DistributionKind.Exponential,
 
@@ -862,16 +864,16 @@ internal sealed class SidebarPanel : Panel
         var svcKind =
             ((KindItem)svcKindBox.SelectedItem!).Kind;
 
-        gServers.Visible = model == ModelKind.MMc;
+        gServers.Visible = model is ModelKind.MMc or ModelKind.MGc or ModelKind.GGc;
 
         gArrKind.Visible =
-            model == ModelKind.GG1 && !kfc;
+            (model is ModelKind.GG1 or ModelKind.GGc) && !kfc;
 
         gArrCv.Visible =
             gArrKind.Visible && DistributionFactory.UsesCv(arrKind);
 
         gSvcKind.Visible =
-            model is ModelKind.MG1 or ModelKind.GG1 && !kfc;
+            (model is ModelKind.MG1 or ModelKind.GG1 or ModelKind.MGc or ModelKind.GGc) && !kfc;
 
         gSvcCv.Visible =
             gSvcKind.Visible && DistributionFactory.UsesCv(svcKind);
@@ -881,12 +883,12 @@ internal sealed class SidebarPanel : Panel
         // Rates obtained from data are shown but cannot be edited.
         bool lambdaFromData =
             kfc ||
-            (model == ModelKind.GG1 &&
+            ((model is ModelKind.GG1 or ModelKind.GGc) &&
              arrKind == DistributionKind.Empirical);
 
         bool muFromData =
             kfc ||
-            (model is ModelKind.MG1 or ModelKind.GG1 &&
+            ((model is ModelKind.MG1 or ModelKind.GG1 or ModelKind.MGc or ModelKind.GGc) &&
              svcKind == DistributionKind.Empirical);
 
         gLambda.Input.Enabled = !lambdaFromData;
@@ -948,7 +950,7 @@ internal sealed class SidebarPanel : Panel
             {
                 $"E[S] = {N(r.MeanService)}   Var(S) = {N(r.VarService)}   Cs² = {N(r.Cs2)}",
 
-                inputs.Model == ModelKind.GG1 || inputs.UsesKfcData
+                (inputs.Model is ModelKind.GG1 or ModelKind.GGc) || inputs.UsesKfcData
                     ? $"λ = {N(r.Lambda)}   Ca² = {N(r.Ca2)}"
                     : $"λ = {N(r.Lambda)}",
 

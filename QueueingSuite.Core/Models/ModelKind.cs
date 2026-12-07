@@ -9,8 +9,12 @@ public enum ModelKind
     MMc,
     /// <summary>Poisson arrivals, general service, 1 server (Pollaczek-Khinchine).</summary>
     MG1,
-    /// <summary>General arrivals, general service, 1 server (Kingman approximation).</summary>
-    GG1
+    /// <summary>General arrivals, general service, 1 server (course approximation).</summary>
+    GG1,
+    /// <summary>Poisson arrivals, general service, c servers (Allen-Cunneen approximation).</summary>
+    MGc,
+    /// <summary>General arrivals and service, c servers (Allen-Cunneen approximation).</summary>
+    GGc
 }
 
 public static class ModelKindExtensions
@@ -22,6 +26,8 @@ public static class ModelKindExtensions
         ModelKind.MMc => "M/M/c",
         ModelKind.MG1 => "M/G/1",
         ModelKind.GG1 => "G/G/1",
+        ModelKind.MGc => "M/G/c",
+        ModelKind.GGc => "G/G/c",
         _ => kind.ToString()
     };
 }

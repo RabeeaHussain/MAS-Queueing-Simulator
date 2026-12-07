@@ -31,7 +31,7 @@ public static class KfcComparison
 
         if (!s.IsUsable)
         {
-            foreach (var n in new[] { "M/M/1", "M/G/1 (P-K)", "G/G/1 (Kingman)" })
+            foreach (var n in new[] { "M/M/1", "M/G/1 (P-K)", "G/G/1 (course formula)" })
                 cols.Add(new ModelColumn(n, "—", false, "Session too small to fit λ and μ.", null, null, null, null, null, null));
             return cols;
         }
@@ -39,7 +39,7 @@ public static class KfcComparison
         double es = s.MeanService, varS = s.Cs2 * es * es;
         cols.Add(From("M/M/1", MM1Calculator.Compute(s.Lambda, s.Mu)));
         cols.Add(From("M/G/1 (P-K)", MG1Calculator.Compute(s.Lambda, es, varS)));
-        cols.Add(From("G/G/1 (Kingman)", GG1Calculator.Compute(s.Lambda, es, s.Ca2, s.Cs2)));
+        cols.Add(From("G/G/1 (course formula)", GG1Calculator.Compute(s.Lambda, es, s.Ca2, s.Cs2)));
         return cols;
     }
 

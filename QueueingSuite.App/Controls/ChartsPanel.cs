@@ -111,7 +111,7 @@ internal sealed class ChartsPanel : UserControl
     private static PlotModel BuildLqVsRho(RunOutput run)
     {
         var a = run.Analytical;
-        var m = NewModel($"Lq versus ρ – {run.Inputs.Model.Label()}", a.IsExact ? "exact formula curve" : "Kingman approximation curve");
+        var m = NewModel($"Lq versus ρ – {run.Inputs.Model.Label()}", a.IsExact ? "exact formula curve" : a.Method);
         m.Axes.Add(Axis(AxisPosition.Bottom, "Traffic intensity ρ", 0, 1));
         m.Axes.Add(Axis(AxisPosition.Left, "Lq  (mean number waiting)", 0));
         var line = new LineSeries { Title = "Formula Lq(ρ)", Color = Blue, StrokeThickness = 2.4 };
@@ -123,7 +123,7 @@ internal sealed class ChartsPanel : UserControl
         // zoom the y-axis to the operating region so the marker is readable (the curve is clipped; it grows without bound near ρ = 1)
         double ymax = a.IsStable && a.Lq is { } opLq ? Math.Min(curveMax, Math.Max(4, Math.Ceiling(opLq * 3.5))) : Math.Min(curveMax, 12);
         m.Axes[1].Maximum = ymax;
-        m.Subtitle = (a.IsExact ? "exact formula curve" : "Kingman approximation curve") + " – y-axis zoomed to the operating region";
+        m.Subtitle = (a.IsExact ? "exact formula curve" : a.Method) + " – y-axis zoomed to the operating region";
         if (a.IsStable && a.Lq is { } lqOp)
         {
             m.Series.Add(new ScatterSeries

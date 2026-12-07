@@ -132,7 +132,10 @@ public class DataTests
         var gg1 = GG1Calculator.Compute(s.Lambda, s.MeanService, s.Ca2, s.Cs2);
         Assert.Equal(2.108, mm1.Wq!.Value, 3);
         Assert.Equal(1.257, mg1.Wq!.Value, 3);
-        Assert.Equal(0.585, gg1.Wq!.Value, 3);       // Kingman 0.5855
+        double rho = s.Lambda * s.MeanService;
+        double expectedLq = Math.Pow(rho, 2) * (1 + s.Cs2) * (s.Ca2 + Math.Pow(rho, 2) * s.Cs2)
+            / (2 * (1 - rho) * (1 + Math.Pow(rho, 2) * s.Cs2));
+        Assert.Equal(expectedLq / s.Lambda, gg1.Wq!.Value, 9);
         Assert.Equal(3.9579, mm1.W!.Value, 4);
         Assert.Equal(1.1394, mm1.L!.Value, 4);
     }

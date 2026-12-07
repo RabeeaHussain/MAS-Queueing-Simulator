@@ -131,7 +131,7 @@ internal sealed class MetricCards : Panel
         else if (a.IsExact)
             SetBadge(a.Method.ToUpperInvariant(), Theme.GoodInk, Theme.GoodFill);
         else
-            SetBadge("APPROXIMATION (Kingman)", Theme.WarnInk, Theme.WarnFill);
+            SetBadge(a.Method.ToUpperInvariant(), Theme.WarnInk, Theme.WarnFill);
 
         var parts = new List<string>
         {

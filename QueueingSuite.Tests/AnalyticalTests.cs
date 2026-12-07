@@ -65,7 +65,7 @@ public class AnalyticalTests
 
     // ---------------------------------------------------------------- G/G/1
     [Fact]
-    public void Kingman_with_exponential_cvs_equals_MM1_Wq()
+    public void Course_GG1_formula_with_exponential_CVs_matches_MM1()
     {
         var g = GG1Calculator.Compute(4, 1.0 / 6, 1, 1);
         Assert.Equal(MM1Calculator.Compute(4, 6).Wq!.Value, g.Wq!.Value, 9);
@@ -74,11 +74,11 @@ public class AnalyticalTests
     }
 
     [Fact]
-    public void AllenCunneen_with_one_server_equals_Kingman()
+    public void AllenCunneen_with_one_server_matches_its_MMc_baseline()
     {
         double ac = GG1Calculator.AllenCunneenWq(4, 1.0 / 6, 0.5, 0.3, 1)!.Value;
-        double k = GG1Calculator.Compute(4, 1.0 / 6, 0.5, 0.3).Wq!.Value;
-        Assert.Equal(k, ac, 9);
+        double baseline = MMcCalculator.Compute(4, 6, 1).Wq!.Value;
+        Assert.Equal((0.5 + 0.3) / 2 * baseline, ac, 9);
     }
 
     // ---------------------------------------------------------------- M/M/c

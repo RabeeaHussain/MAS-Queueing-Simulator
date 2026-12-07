@@ -95,6 +95,11 @@ public static class QueueRunner
                 service = new ExponentialDistribution(i.Mu);
                 break;
 
+            case ModelKind.MGc:
+                arrival = new ExponentialDistribution(i.Lambda);
+                service = DistributionFactory.Create(i.ServiceKind, 1 / i.Mu, i.ServiceCv, i.EmpiricalServices);
+                break;
+
             case ModelKind.MG1:
                 // M/G/1 uses exponential arrivals and a general service distribution.
                 arrival = new ExponentialDistribution(i.Lambda);
@@ -108,6 +113,7 @@ public static class QueueRunner
                 break;
 
             case ModelKind.GG1:
+            case ModelKind.GGc:
                 // G/G/1 allows general distributions for both arrivals and service.
                 arrival = DistributionFactory.Create(
                     i.ArrivalKind,
@@ -165,6 +171,12 @@ public static class QueueRunner
 
             ModelKind.GG1 =>
                 GG1Calculator.Compute(r.Lambda, r.MeanService, r.Ca2, r.Cs2),
+
+            ModelKind.MGc =>
+                MGcCalculator.Compute(r.Lambda, r.MeanService, r.Cs2, r.Servers),
+
+            ModelKind.GGc =>
+                MGcCalculator.ComputeGG(r.Lambda, r.MeanService, r.Ca2, r.Cs2, r.Servers),
 
             _ => throw new ArgumentOutOfRangeException(nameof(i))
         };
@@ -340,8 +352,13 @@ public static class QueueRunner
                 ModelKind.MG1 =>
                     MG1Calculator.Compute(lambda, r.MeanService, r.VarService),
 
-                _ =>
-                    GG1Calculator.Compute(lambda, r.MeanService, r.Ca2, r.Cs2)
+                ModelKind.MGc =>
+                    MGcCalculator.Compute(lambda, r.MeanService, r.Cs2, r.Servers),
+
+                ModelKind.GG1 =>
+                    GG1Calculator.Compute(lambda, r.MeanService, r.Ca2, r.Cs2),
+
+                _ => MGcCalculator.ComputeGG(lambda, r.MeanService, r.Ca2, r.Cs2, r.Servers)
             };
 
             if (res.Lq is { } lq)

@@ -19,13 +19,13 @@ public sealed record SimulationConfig
 
     /// <summary>
     /// Specifies the queueing model being simulated:
-    /// M/M/1, M/M/c, M/G/1, or G/G/1.
+    /// Selected Kendall queueing model.
     /// </summary>
     public ModelKind Model { get; init; } = ModelKind.MM1;
 
     /// <summary>
     /// Number of parallel servers in the system.
-    /// Only M/M/c supports multiple servers; other models use one server.
+    /// Multi-server models use multiple parallel servers.
     /// </summary>
     public int Servers { get; init; } = 1;
 

@@ -56,7 +56,7 @@ public static class InputValidator
             // Empirical distributions obtain their values from data,
             // so their corresponding rates do not need to be entered.
             bool lambdaFromData =
-                i.Model == ModelKind.GG1 &&
+                (i.Model is ModelKind.GG1 or ModelKind.GGc) &&
                 i.ArrivalKind == DistributionKind.Empirical;
 
             bool muFromData =
@@ -69,8 +69,8 @@ public static class InputValidator
             if (!muFromData)
                 Positive(v, i.Mu, "Service rate μ");
 
-            // Only M/M/c supports multiple servers.
-            if (i.Model == ModelKind.MMc &&
+            // Multi-server models share the same server-count limit.
+            if ((i.Model is ModelKind.MMc or ModelKind.MGc or ModelKind.GGc) &&
                 (i.Servers < 1 ||
                  i.Servers > MMcCalculator_MaxServers))
             {
@@ -80,7 +80,7 @@ public static class InputValidator
             }
 
             // Validate the selected service-time distribution.
-            if (i.Model is ModelKind.MG1 or ModelKind.GG1)
+            if (i.Model is ModelKind.MG1 or ModelKind.GG1 or ModelKind.MGc or ModelKind.GGc)
             {
                 CheckDistribution(
                     v,
@@ -92,8 +92,8 @@ public static class InputValidator
                 );
             }
 
-            // Validate the arrival-time distribution for G/G/1.
-            if (i.Model == ModelKind.GG1)
+            // Validate the arrival-time distribution for G/G/1 and G/G/c.
+            if (i.Model is ModelKind.GG1 or ModelKind.GGc)
             {
                 CheckDistribution(
                     v,

@@ -1,6 +1,6 @@
 # QUEUE LAB – Queueing Model Simulator (C# / .NET 8 / WinForms)
 
-A desktop dashboard for **M/M/1, M/M/c, M/G/1 and G/G/1** queues. For every model it shows
+A desktop dashboard for **M/M/1, M/M/c, M/G/1, G/G/1, M/G/c and G/G/c** queues. For every model it shows
 **(a) the exact or approximate formulas with your numbers substituted** and **(b) a real discrete-event simulation**,
 side by side, with animated queue layout, charts and chi-square validation. It also fits the KFC measurements and
 replays them through the same models.
@@ -39,7 +39,7 @@ dotnet run --project QueueingSuite.App -- --snapshot out
 ```
 QueueingSuite.sln
   QueueingSuite.Core/        class library, net8.0, NO WinForms dependency  (all math lives here)
-    Analytical/   MM1Calculator, MMcCalculator (Erlang C), MG1Calculator (Pollaczek-Khinchine), GG1Calculator (Kingman, Allen-Cunneen)
+    Analytical/   MM1Calculator, MMcCalculator (Erlang C), MG1Calculator (Pollaczek-Khinchine), GG1Calculator (course formula; Allen-Cunneen helper)
     Simulation/   Distributions, SimulationEngine (event list, c servers, FCFS), ReplicationRunner, SimulationReport (workings, CSV)
     Statistics/   ChiSquareTest, SimulationValidator, ConfidenceInterval, Descriptive
     Data/         CsvDataLoader (both formats), DataSessions (fit), TraceReplay, KfcComparison
@@ -63,6 +63,8 @@ The two original folders (`current ui`, `all models`) are untouched. Their ideas
   | M/M/c | λ, μ, number of servers c (1–50) |
   | M/G/1 | λ, μ (mean service = 1/μ), service distribution, service CV (σ/mean) |
   | G/G/1 | arrival distribution + CV, λ, service distribution + CV, μ |
+  | M/G/c | λ, service distribution + CV, μ, number of servers c (1–50) |
+  | G/G/c | arrival distribution + CV, λ, service distribution + CV, μ, number of servers c (1–50) |
 
   Distributions: Exponential, Deterministic, Uniform, Normal (truncated at 0), Gamma, Erlang-k, Empirical (from the loaded data).
   The grey text under the fields shows E[S], Var(S), Cs², Ca² and ρ for what you typed (turns amber if ρ ≥ 1).
@@ -74,7 +76,7 @@ The two original folders (`current ui`, `all models`) are untouched. Their ideas
 
 ### Top: the six metric cards
 Utilization (%), L, Lq, W, Wq, Customers served – plus a strip with ρ, P0, P(wait), the seed and a badge:
-**EXACT** (M/M/1, M/M/c, M/G/1), **APPROXIMATION (Kingman)** (G/G/1) or **UNSTABLE**.
+**EXACT** (M/M/1, M/M/c, M/G/1), an approximation badge for G/G/1, M/G/c and G/G/c, or **UNSTABLE**.
 Analytical mode shows the formula value; Simulation mode shows the simulated value (± CI); Compare mode shows the simulated value with the formula and % error underneath.
 
 ### Tabs
@@ -97,7 +99,9 @@ Analytical mode shows the formula value; Simulation mode shows the simulated val
 | M/M/1 | **exact** | Poisson arrivals (rate λ), exponential service (rate μ), 1 server, FCFS, infinite queue |
 | M/M/c | **exact** (Erlang C) | as above with c identical servers sharing one queue; ρ = λ/(cμ) |
 | M/G/1 | **exact** (Pollaczek-Khinchine) | Poisson arrivals, any service distribution (only mean and variance matter), 1 server |
-| G/G/1 | **approximation** (Kingman) | any arrival and service distribution (only means and variances matter), 1 server – accuracy is best near ρ = 1 and poorer at light load |
+| G/G/1 | **approximation** (course formula) | any arrival and service distribution, 1 server; uses the supplied Lq formula |
+| M/G/c | **approximation** (Allen–Cunneen) | Poisson arrivals, general service, c identical servers sharing one FCFS queue |
+| G/G/c | **approximation** (Allen–Cunneen) | general arrivals and service, c identical servers sharing one FCFS queue |
 
 * **ρ ≥ 1** means arrivals outpace service: no steady state exists. The formulas are then reported as *unstable* (cards say "unstable", never ∞/NaN) while the simulation still runs
   – its averages keep growing with the run length, so do not treat them as steady-state values.
@@ -135,10 +139,9 @@ Reject H0 when χ² > critical value (p < α). "Fail to reject" means *no eviden
 
 ## 7. Known limitations / open points
 * Windows + .NET 8 only (WinForms). No PDF report (optional stretch not done); results export to CSV instead.
-* M/G/c and G/G/c are not offered (Allen-Cunneen for G/G/c exists in code but is not wired to the UI).
 * Normal service/arrival times are truncated at 0; for large CV the actual mean differs from the typed one (a warning says so and the formulas use the actual moments).
 * The event log (animation) is capped at 30 000 events; charts and tables use the whole run.
 * Maximum 2 000 000 customers per run and 50 000 000 in total with replications (memory).
-* Kingman is only an approximation (see §4). The chi-square P(n) test is conservative for ρ ≥ 0.9 with few customers (needs more data).
+* G/G/1 uses an approximation (see §4). The chi-square P(n) test is conservative for ρ ≥ 0.9 with few customers (needs more data).
 * Single-run noise is real: use replications for tight agreement (see the test report).
 

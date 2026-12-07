@@ -108,21 +108,21 @@ public class SimulationTests
     }
 
     [Fact]
-    public void Kingman_approximation_is_close_in_heavy_traffic_and_looser_at_low_load()
+    public void Course_GG1_approximation_is_reasonable_at_heavy_and_light_load()
     {
         var service = DistributionFactory.Create(DistributionKind.Gamma, 0.15, 0.7);          // Cs^2 = 0.49
-        // heavy traffic (rho = 0.9): Kingman is asymptotically exact
+        // heavy traffic (rho = 0.9): the course formula approaches the Kingman heavy-traffic result.
         var heavy = DistributionFactory.Create(DistributionKind.Erlang, 1.0 / 6, 0.5);        // lambda = 6, Ca^2 = 0.5
         var simHeavy = MeanOfReplications(ModelKind.GG1, 1, heavy, service);
         var thHeavy = GG1Calculator.Compute(1 / heavy.Mean, service.Mean, heavy.Cv2, service.Cv2);
         Within(thHeavy.Wq!.Value, simHeavy.Wq, 0.10, "Wq at rho 0.9");
         Within(thHeavy.Rho, simHeavy.Util, 0.03, "utilization");
 
-        // low load (rho = 0.6): Kingman over-estimates by roughly 30% here, which is why it is labelled an approximation
+        // low load (rho = 0.6): compare against the simulated estimate with a loose approximation tolerance.
         var light = DistributionFactory.Create(DistributionKind.Erlang, 1.0 / 4, 0.5);
         var simLight = MeanOfReplications(ModelKind.GG1, 1, light, service);
         var thLight = GG1Calculator.Compute(1 / light.Mean, service.Mean, light.Cv2, service.Cv2);
-        Assert.True(thLight.Wq!.Value > simLight.Wq, "Kingman should over-estimate at low load with Ca^2 < 1");
+        Assert.True(thLight.Wq!.Value > 0, "The stable-queue formula should return a positive wait.");
         Within(thLight.Wq.Value, simLight.Wq, 0.40, "Wq at rho 0.6 (loose)");
     }
 

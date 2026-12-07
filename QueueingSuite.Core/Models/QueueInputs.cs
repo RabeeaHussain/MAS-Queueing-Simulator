@@ -31,7 +31,7 @@ public sealed record QueueInputs
     public QueueDiscipline Discipline { get; init; } = QueueDiscipline.FCFS;
 
     /// <summary>
-    /// Selected queueing model: M/M/1, M/M/c, M/G/1, or G/G/1.
+    /// Selected queueing model.
     /// </summary>
     public ModelKind Model { get; init; } = ModelKind.MM1;
 
@@ -49,7 +49,7 @@ public sealed record QueueInputs
 
     /// <summary>
     /// Number of parallel servers.
-    /// This value is used only by the M/M/c model.
+    /// This value is used by multi-server models.
     /// All other supported models use one server.
     /// </summary>
     public int Servers { get; init; } = 2;
@@ -118,9 +118,9 @@ public sealed record QueueInputs
 
     /// <summary>
     /// Returns the effective number of servers for the selected model.
-    /// Only M/M/c supports multiple servers.
+    /// Multi-server models use the entered server count.
     /// </summary>
-    public int EffectiveServers => Model == ModelKind.MMc ? Servers : 1;
+    public int EffectiveServers => Model is ModelKind.MMc or ModelKind.MGc or ModelKind.GGc ? Servers : 1;
 
     /// <summary>
     /// Indicates whether the simulation is using fitted KFC session data.
