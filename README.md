@@ -68,7 +68,7 @@ The two original folders (`current ui`, `all models`) are untouched. Their ideas
 
   Distributions: Exponential, Deterministic, Uniform, Normal (truncated at 0), Gamma, Erlang-k, Empirical (from the loaded data).
   The grey text under the fields shows E[S], Var(S), Cs², Ca² and ρ for what you typed (turns amber if ρ ≥ 1).
-* **Customers** (default 10 000, max 2 000 000), **warm-up** customers (excluded from statistics), **seed** (blank = random – the seed used is always shown),
+* **Customers** (default 10 000, max 2 000 000) for G/G/1 and G/G/c; M-arrival models choose the row count automatically from the Poisson CDF (≥ 0.99 over one time unit). **Warm-up** customers are excluded from statistics; **seed** (blank = random – the seed used is always shown),
   **replications** (> 1 gives mean ± 95 % confidence interval).
 * **Use KFC data** – λ, μ (and Ca², Cs² for G/G/1) are fitted from the chosen session, and *Simulation* becomes a trace replay of the recorded customers.
 * **Run** (Enter also runs) and **Cancel**. Runs happen on a worker thread with a progress bar; the window never freezes.

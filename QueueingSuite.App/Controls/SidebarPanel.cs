@@ -1,6 +1,7 @@
 
 using System.Globalization;
 using QueueingSuite.Core;
+using QueueingSuite.Core.Analytical;
 using QueueingSuite.Core.Data;
 using QueueingSuite.Core.Models;
 using QueueingSuite.Core.Simulation;
@@ -149,10 +150,12 @@ internal sealed class SidebarPanel : Panel
     private Group gArrCv = null!;
     private Group gSvcKind = null!;
     private Group gSvcCv = null!;
+    private Group gCustomers = null!;
     private Group gSession = null!;
 
     private AppData? data;
     private bool updating;
+    private string manualCustomersText = "10000";
 
     public event EventHandler? RunClicked;
     public event EventHandler? CancelClicked;
@@ -330,7 +333,7 @@ internal sealed class SidebarPanel : Panel
 
         flow.Controls.Add(previewLabel);
 
-        Add(flow, "CUSTOMERS TO SIMULATE", customersBox);
+        gCustomers = Add(flow, "CUSTOMERS TO SIMULATE", customersBox);
         Add(flow, "WARM-UP CUSTOMERS (discarded)", warmupBox);
         Add(flow, "RANDOM SEED  (blank = random)", seedBox);
         Add(flow, "REPLICATIONS  (>1 gives 95% CI)", repsBox);
@@ -694,12 +697,24 @@ internal sealed class SidebarPanel : Panel
                 return false;
         }
 
-        if (!ParseInt(
-            customersBox.Text,
-            "Customers",
-            out customers,
-            ref error))
+        bool poissonArrivalModel = model is (ModelKind.MM1 or ModelKind.MMc or ModelKind.MG1 or ModelKind.MGc);
+        if (poissonArrivalModel && !kfc)
+        {
+            // Match the DES worksheet: use the Poisson count CDF and stop near 1 (99%).
+            // Lambda is treated as the mean arrival count over one model time unit.
+            if (!double.IsFinite(lambda) || lambda <= 0)
+            {
+                error = "Arrival rate must be a finite positive number before the automatic customer count can be calculated.";
+                return false;
+            }
+            customers = PoissonCountCutoff.CustomerRows(lambda);
+            string autoText = customers.ToString(CultureInfo.InvariantCulture);
+            if (customersBox.Text != autoText) customersBox.Text = autoText;
+        }
+        else if (!ParseInt(customersBox.Text, "Customers", out customers, ref error))
+        {
             return false;
+        }
 
         if (!ParseInt(
             warmupBox.Text,
@@ -843,6 +858,9 @@ internal sealed class SidebarPanel : Panel
         if (updating)
             return;
 
+        if (!customersBox.ReadOnly)
+            manualCustomersText = customersBox.Text;
+
         UpdatePreview();
         InputsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -852,6 +870,8 @@ internal sealed class SidebarPanel : Panel
         if (updating)
             return;
 
+        bool wasAutoCustomers = customersBox.ReadOnly;
+        if (!wasAutoCustomers) manualCustomersText = customersBox.Text;
         updating = true;
 
         var model = (ModelKind)modelBox.SelectedIndex;
@@ -865,6 +885,14 @@ internal sealed class SidebarPanel : Panel
             ((KindItem)svcKindBox.SelectedItem!).Kind;
 
         gServers.Visible = model is ModelKind.MMc or ModelKind.MGc or ModelKind.GGc;
+
+        bool autoCustomers = !kfc && model is (ModelKind.MM1 or ModelKind.MMc or ModelKind.MG1 or ModelKind.MGc);
+        gCustomers.Caption.Text = autoCustomers
+            ? "CUSTOMERS AUTO (POISSON CDF ≥ 0.99)"
+            : "CUSTOMERS TO SIMULATE";
+        customersBox.ReadOnly = autoCustomers;
+        if (!autoCustomers && wasAutoCustomers)
+            customersBox.Text = manualCustomersText;
 
         gArrKind.Visible =
             (model is ModelKind.GG1 or ModelKind.GGc) && !kfc;
@@ -920,6 +948,18 @@ internal sealed class SidebarPanel : Panel
                     "0.####",
                     CultureInfo.InvariantCulture
                 );
+            }
+        }
+
+        if (autoCustomers)
+        {
+            double rate = 0;
+            if (kfc && source is { IsUsable: true }) rate = source.Lambda;
+            else if (double.TryParse(lambdaBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double typedRate)) rate = typedRate;
+            if (double.IsFinite(rate) && rate >= 0)
+            {
+                string autoText = PoissonCountCutoff.CustomerRows(rate).ToString(CultureInfo.InvariantCulture);
+                if (customersBox.Text != autoText) customersBox.Text = autoText;
             }
         }
 
