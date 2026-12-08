@@ -6,13 +6,18 @@ namespace QueueingSuite.App.Controls;
 
 /// <summary>
 /// Displays the simulation as a Gantt chart.
-/// The complete timeline is divided into multiple horizontal rows so
-/// that simulations with 80 or more customers remain readable.
-/// Each row represents a section of simulation time.
+///
+/// The complete timeline is divided into multiple horizontal rows
+/// so simulations with many customers remain readable.
+///
+/// Supports:
+/// - FCFS scheduling
+/// - Non-preemptive priority scheduling
+/// - Preemptive-resume priority scheduling
+/// - Multiple service segments for interrupted customers
 /// </summary>
 internal sealed class GanttChartPanel : UserControl
 {
-    // A separate panel provides vertical scrolling for long simulations.
     private readonly Panel scrollPanel = new()
     {
         Dock = DockStyle.Fill,
@@ -30,7 +35,7 @@ internal sealed class GanttChartPanel : UserControl
     // Height allocated to each server lane.
     private const int LaneHeight = 38;
 
-    // Space reserved for the time-axis labels.
+    // Space reserved for time-axis labels.
     private const int AxisHeight = 30;
 
     // Space between consecutive time sections.
@@ -50,12 +55,11 @@ internal sealed class GanttChartPanel : UserControl
         scrollPanel.Controls.Add(canvas);
         Controls.Add(scrollPanel);
 
-        // Recalculate the canvas size whenever the panel is resized.
         scrollPanel.Resize += (_, _) => UpdateCanvasSize();
     }
 
     /// <summary>
-    /// Loads a simulation result and refreshes the Gantt chart.
+    /// Loads a simulation result and refreshes the chart.
     /// </summary>
     public void LoadResult(SimulationResult? simulationResult)
     {
@@ -67,14 +71,13 @@ internal sealed class GanttChartPanel : UserControl
 
     /// <summary>
     /// Calculates the height and width required by the chart.
-    /// The height increases with the number of time sections.
     /// </summary>
     private void UpdateCanvasSize()
     {
         int serverCount = Math.Max(1, result?.Servers ?? 1);
 
         int sectionHeight =
-            AxisHeight + (serverCount * LaneHeight) + SectionGap;
+            AxisHeight + serverCount * LaneHeight + SectionGap;
 
         int totalHeight = TimeSections * sectionHeight + 20;
 
@@ -95,12 +98,15 @@ internal sealed class GanttChartPanel : UserControl
     {
         private readonly GanttChartPanel owner;
 
+        // Priority 1 = Highest.
         private static readonly Color HighPriorityColor =
             Color.FromArgb(220, 70, 70);
 
+        // Priority 2 = Medium.
         private static readonly Color MediumPriorityColor =
             Color.FromArgb(79, 102, 240);
 
+        // Priority 3 = Lowest.
         private static readonly Color LowPriorityColor =
             Color.FromArgb(35, 160, 110);
 
@@ -130,7 +136,11 @@ internal sealed class GanttChartPanel : UserControl
 
             if (simulation == null || simulation.Customers.Length == 0)
             {
-                DrawMessage(graphics, "Run a simulation to view the Gantt chart.");
+                DrawMessage(
+                    graphics,
+                    "Run a simulation to view the Gantt chart."
+                );
+
                 return;
             }
 
@@ -154,11 +164,10 @@ internal sealed class GanttChartPanel : UserControl
                 endTime - startTime
             );
 
-            // Divide the simulation's total duration into equal time sections.
             double sectionDuration = totalDuration / TimeSections;
 
             int sectionHeight =
-                AxisHeight + (serverCount * LaneHeight) + SectionGap;
+                AxisHeight + serverCount * LaneHeight + SectionGap;
 
             float leftMargin = 100;
             float rightMargin = 25;
@@ -214,6 +223,7 @@ internal sealed class GanttChartPanel : UserControl
 
             using Brush textBrush = new SolidBrush(Theme.Ink);
             using Brush mutedBrush = new SolidBrush(Theme.Muted);
+
             using Pen gridPen = new Pen(Theme.Border, 1);
 
             // Section heading.
@@ -227,7 +237,7 @@ internal sealed class GanttChartPanel : UserControl
 
             int laneTop = sectionTop + AxisHeight;
 
-            // Draw each server lane.
+            // Draw server lanes.
             for (int server = 0; server < serverCount; server++)
             {
                 int y = laneTop + server * LaneHeight;
@@ -250,7 +260,10 @@ internal sealed class GanttChartPanel : UserControl
                 using Brush backgroundBrush =
                     new SolidBrush(Color.FromArgb(248, 249, 252));
 
-                graphics.FillRectangle(backgroundBrush, laneBackground);
+                graphics.FillRectangle(
+                    backgroundBrush,
+                    laneBackground
+                );
 
                 graphics.DrawRectangle(
                     gridPen,
@@ -268,7 +281,8 @@ internal sealed class GanttChartPanel : UserControl
                     (sectionEnd - sectionStart) * i / divisions;
 
                 float x =
-                    leftMargin + (float)(i / (double)divisions * chartWidth);
+                    leftMargin +
+                    (float)(i / (double)divisions * chartWidth);
 
                 graphics.DrawLine(
                     gridPen,
@@ -287,101 +301,193 @@ internal sealed class GanttChartPanel : UserControl
                 );
             }
 
-            // Draw customer service blocks in their respective server lanes.
+            // Draw each customer's actual service periods.
             foreach (CustomerRecord customer in simulation.Customers)
             {
-                if (customer.Server < 0 || customer.Server >= serverCount)
-                    continue;
+                // New simulation results should contain individual
+                // service segments, especially for preemptive priority.
+                //
+                // Older results may not contain segments. In that case,
+                // use the original Start-End interval.
 
-                // Only draw the part of a customer's service that belongs
-                // to the current time section.
-                double visibleStart = Math.Max(
-                    customer.Start,
-                    sectionStart
-                );
-
-                double visibleEnd = Math.Min(
-                    customer.End,
-                    sectionEnd
-                );
-
-                // Skip customers who do not overlap this time section.
-                if (visibleEnd <= visibleStart)
-                    continue;
-
-                float x = leftMargin +
-                    (float)(
-                        (visibleStart - sectionStart) /
-                        (sectionEnd - sectionStart) *
-                        chartWidth
-                    );
-
-                float width = (float)(
-                    (visibleEnd - visibleStart) /
-                    (sectionEnd - sectionStart) *
-                    chartWidth
-                );
-
-                // Keep very short service blocks visible.
-                width = Math.Max(3, width);
-
-                int y =
-                    laneTop + customer.Server * LaneHeight + 8;
-
-                RectangleF customerBlock = new(
-                    x,
-                    y,
-                    Math.Min(width, leftMargin + chartWidth - x),
-                    20
-                );
-
-                Color blockColor = GetPriorityColor(customer.Priority);
-
-                using Brush blockBrush = new SolidBrush(blockColor);
-
-                graphics.FillRectangle(
-                    blockBrush,
-                    customerBlock
-                );
-
-                graphics.DrawRectangle(
-                    Pens.White,
-                    Rectangle.Round(customerBlock)
-                );
-
-                // Display the customer ID when enough space is available.
-                if (customerBlock.Width >= 24)
+                if (customer.ServiceSegments is { Count: > 0 })
                 {
-                    string customerLabel = $"C{customer.Id}";
-
-                    using Brush whiteBrush = new SolidBrush(Color.White);
-
-                    graphics.DrawString(
-                        customerLabel,
-                        customerFont,
-                        whiteBrush,
-                        customerBlock.X + 3,
-                        customerBlock.Y + 3
+                    foreach (ServiceSegment segment in customer.ServiceSegments)
+                    {
+                        DrawServiceBlock(
+                            graphics,
+                            customer,
+                            segment.Start,
+                            segment.End,
+                            segment.Server,
+                            sectionStart,
+                            sectionEnd,
+                            leftMargin,
+                            chartWidth,
+                            laneTop,
+                            serverCount,
+                            customerFont
+                        );
+                    }
+                }
+                else
+                {
+                    // Backward compatibility with older results.
+                    DrawServiceBlock(
+                        graphics,
+                        customer,
+                        customer.Start,
+                        customer.End,
+                        customer.Server,
+                        sectionStart,
+                        sectionEnd,
+                        leftMargin,
+                        chartWidth,
+                        laneTop,
+                        serverCount,
+                        customerFont
                     );
                 }
             }
         }
 
         /// <summary>
-        /// Assigns a different color to each priority level.
-        /// Priority: 3 = High, 2 = Medium, 1 = Low.
+        /// Draws one individual service segment.
+        ///
+        /// A customer interrupted by a higher-priority arrival will
+        /// have multiple segments. Each segment is drawn separately.
+        /// </summary>
+        private void DrawServiceBlock(
+            Graphics graphics,
+            CustomerRecord customer,
+            double serviceStart,
+            double serviceEnd,
+            int server,
+            double sectionStart,
+            double sectionEnd,
+            float leftMargin,
+            float chartWidth,
+            int laneTop,
+            int serverCount,
+            Font customerFont)
+        {
+            // Validate server number.
+            if (server < 0 || server >= serverCount)
+                return;
+
+            // Ignore invalid or empty service intervals.
+            if (serviceEnd <= serviceStart)
+                return;
+
+            // Find the visible part of this service segment.
+            double visibleStart = Math.Max(
+                serviceStart,
+                sectionStart
+            );
+
+            double visibleEnd = Math.Min(
+                serviceEnd,
+                sectionEnd
+            );
+
+            if (visibleEnd <= visibleStart)
+                return;
+
+            double sectionDuration = sectionEnd - sectionStart;
+
+            if (sectionDuration <= 0)
+                return;
+
+            // Convert time values into chart coordinates.
+            float x = leftMargin +
+                (float)(
+                    (visibleStart - sectionStart) /
+                    sectionDuration *
+                    chartWidth
+                );
+
+            float width = (float)(
+                (visibleEnd - visibleStart) /
+                sectionDuration *
+                chartWidth
+            );
+
+            // Prevent extremely short blocks from disappearing.
+            width = Math.Max(3, width);
+
+            // Do not draw beyond the chart's right edge.
+            float maximumWidth =
+                leftMargin + chartWidth - x;
+
+            width = Math.Min(width, maximumWidth);
+
+            if (width <= 0)
+                return;
+
+            int y =
+                laneTop + server * LaneHeight + 8;
+
+            RectangleF customerBlock = new(
+                x,
+                y,
+                width,
+                20
+            );
+
+            Color blockColor =
+                GetPriorityColor(customer.Priority);
+
+            using Brush blockBrush =
+                new SolidBrush(blockColor);
+
+            graphics.FillRectangle(
+                blockBrush,
+                customerBlock
+            );
+
+            graphics.DrawRectangle(
+                Pens.White,
+                Rectangle.Round(customerBlock)
+            );
+
+            // Show customer ID when enough space is available.
+            if (customerBlock.Width >= 24)
+            {
+                string customerLabel = $"C{customer.Id}";
+
+                using Brush whiteBrush =
+                    new SolidBrush(Color.White);
+
+                graphics.DrawString(
+                    customerLabel,
+                    customerFont,
+                    whiteBrush,
+                    customerBlock.X + 3,
+                    customerBlock.Y + 3
+                );
+            }
+        }
+
+        /// <summary>
+        /// Priority mapping:
+        /// 1 = Highest priority (red)
+        /// 2 = Medium priority (blue)
+        /// 3 = Lowest priority (green)
         /// </summary>
         private static Color GetPriorityColor(int priority)
         {
             return priority switch
             {
-                3 => HighPriorityColor,
-                1 => LowPriorityColor,
+                1 => HighPriorityColor,
+                2 => MediumPriorityColor,
+                3 => LowPriorityColor,
                 _ => MediumPriorityColor
             };
         }
 
-        private void DrawMessage(Graphics graphics, string message)
+        private void DrawMessage(
+            Graphics graphics,
+            string message)
         {
             using Font font = Theme.Font(10f);
             using Brush brush = new SolidBrush(Theme.Muted);

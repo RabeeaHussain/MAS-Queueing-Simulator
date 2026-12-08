@@ -173,6 +173,28 @@ internal sealed class QueueVisualizer : Control
                 }
                 break;
             }
+            case SimEventType.Preempt:
+            {
+                if (e.Server >= 0 && e.Server < serverCustomer.Length)
+                {
+                    // Remove the interrupted customer from the server.
+                    PointF from = ServerCenter(g, e.Server);
+                    serverCustomer[e.Server] = -1;
+
+                    // Return the interrupted customer to the waiting line.
+                    waiting.Add(e.CustomerId);
+
+                    flyers.Add(new Flyer
+                    {
+                        From = from,
+                        To = SlotPoint(g, waiting.Count - 1),
+                        Start = now,
+                        Label = e.CustomerId.ToString(),
+                        Fill = Theme.Accent
+                    });
+                }
+                break;
+            }
             case SimEventType.Departure:
                 if (e.Server >= 0 && e.Server < serverCustomer.Length)
                 {

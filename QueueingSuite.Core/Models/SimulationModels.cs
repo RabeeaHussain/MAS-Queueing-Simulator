@@ -90,11 +90,17 @@ public sealed record SimulationConfig
 /// </summary>
 public enum QueueDiscipline
 {
-    /// <summary>First-Come, First-Served scheduling.</summary>
-    FCFS,
+    // First-Come, First-Served scheduling.
+    FCFS = 0,
 
-    /// <summary>Higher-priority customers are served before lower-priority customers.</summary>
-    Priority
+    // Service already in progress is not interrupted.
+    NonPreemptivePriority = 1,
+
+    // Keeps compatibility with the old Priority option.
+    Priority = NonPreemptivePriority,
+
+    // Higher-priority arrivals can interrupt current service.
+    PreemptivePriority = 2
 }
 
 /// <summary>
@@ -105,7 +111,8 @@ public enum SimEventType
 {
     Arrival,
     StartService,
-    Departure
+    Departure,
+    Preempt
 }
 
 /// <summary>
@@ -126,6 +133,13 @@ public readonly record struct SimEvent(
 /// It records arrival, service start, service completion, assigned server,
 /// warm-up status, and customer priority.
 /// </summary>
+// Represents one continuous period of service on a particular server.
+public readonly record struct ServiceSegment(
+    double Start,
+    double End,
+    int Server
+);
+
 public readonly record struct CustomerRecord(
     int Id,
     double Arrival,
@@ -133,21 +147,20 @@ public readonly record struct CustomerRecord(
     double End,
     int Server,
     bool IsWarmup,
-    int Priority = 2)
+    int Priority = 2,
+    double TotalServiceTime = -1,
+    IReadOnlyList<ServiceSegment>? ServiceSegments = null)
 {
-    /// <summary>
-    /// Total time the customer spent waiting before receiving service.
-    /// </summary>
-    public double Wait => Start - Arrival;
+    // Total waiting time, including interruptions.
+    public double Wait => TimeInSystem - Service;
 
-    /// <summary>
-    /// Actual time required to serve the customer.
-    /// </summary>
-    public double Service => End - Start;
+    // Total actual service time across all service segments.
+    public double Service =>
+        TotalServiceTime >= 0
+            ? TotalServiceTime
+            : End - Start;
 
-    /// <summary>
-    /// Total time spent in the system, including waiting and service.
-    /// </summary>
+    // Total time spent inside the system.
     public double TimeInSystem => End - Arrival;
 }
 

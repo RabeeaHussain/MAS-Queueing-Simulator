@@ -12,10 +12,9 @@ namespace QueueingSuite.App.Controls;
 internal enum StatusKind { Info, Good, Warning, Error }
 
 /// <summary>
-/// The dark navy sidebar: mode selector, model, model-specific inputs,
-/// queue discipline, run controls and status.
-/// It only reads and writes input controls; all calculations are handled
-/// by QueueingSuite.Core.
+/// The dark navy sidebar: mode selector, model, queue discipline,
+/// Lambda and Mu inputs, run controls and status.
+/// All other simulation settings are predefined internally.
 /// </summary>
 internal sealed class SidebarPanel : Panel
 {
@@ -70,15 +69,17 @@ internal sealed class SidebarPanel : Panel
         DropDownStyle = ComboBoxStyle.DropDownList
     };
 
-    // Lets the user choose FCFS or Priority scheduling.
+    // FCFS, non-preemptive priority, or preemptive priority.
     private readonly ComboBox disciplineBox = new()
     {
         DropDownStyle = ComboBoxStyle.DropDownList
     };
 
+    // The only numerical inputs shown to the user.
     private readonly TextBox lambdaBox = new() { Text = "4" };
     private readonly TextBox muBox = new() { Text = "6" };
 
+    // Internal controls retained for compatibility with existing methods.
     private readonly NumericUpDown serversBox = new()
     {
         Minimum = 1,
@@ -151,7 +152,30 @@ internal sealed class SidebarPanel : Panel
     private Group gSvcKind = null!;
     private Group gSvcCv = null!;
     private Group gCustomers = null!;
+    private Group gWarmup = null!;
+    private Group gSeed = null!;
+    private Group gReps = null!;
     private Group gSession = null!;
+
+    // ================================================================
+    // Internal simulation settings
+    // ================================================================
+
+    // Fixed number of customers generated for each simulation.
+    private const int InternalCustomers = 10_000;
+
+    // Initial customers excluded from the measured statistics.
+    private const int InternalWarmupCustomers = 1_000;
+
+    // Number of simulation replications.
+    private const int InternalReplications = 1;
+
+    // Default server count for multi-server models.
+    // Single-server models use one server automatically.
+    private const int InternalServers = 2;
+
+    // Gamma distributions use CV = 0.5 (Gamma shape k = 4).
+    private const double GeneralDistributionCv = 0.5;
 
     private AppData? data;
     private bool updating;
@@ -232,7 +256,8 @@ internal sealed class SidebarPanel : Panel
 
         layout.Controls.Add(flow, 0, 1);
 
-        // Mode selector.
+        // ---- Mode selector ----
+
         var modeCaption = new Label
         {
             Text = "MODE",
@@ -280,7 +305,8 @@ internal sealed class SidebarPanel : Panel
 
         flow.Controls.Add(modeRow);
 
-        // Queueing model selector.
+        // ---- Queueing model selector ----
+
         modelBox.Items.AddRange(new object[]
         {
             "M/M/1",
@@ -297,27 +323,30 @@ internal sealed class SidebarPanel : Panel
             new Group("QUEUEING MODEL", modelBox)
         );
 
-        // Queue discipline selector.
+        // ---- Queue discipline selector ----
+
         disciplineBox.Items.AddRange(new object[]
         {
             "FCFS (First Come, First Served)",
-            "Priority Scheduling"
+            "Non-Preemptive Priority",
+            "Preemptive Priority"
         });
 
-        // FCFS is the default discipline.
         disciplineBox.SelectedIndex = 0;
 
         flow.Controls.Add(
             new Group("QUEUE DISCIPLINE", disciplineBox)
         );
 
-        // Model-specific input controls.
+        // ---- Input controls ----
+        // Only Lambda and Mu will be visible.
+
         gArrKind = Add(flow, "ARRIVAL DISTRIBUTION", arrKindBox);
-        gArrCv = Add(flow, "ARRIVAL CV  (σ / mean)", arrCvBox);
+        gArrCv = Add(flow, "ARRIVAL CV (σ / mean)", arrCvBox);
         gLambda = Add(flow, "ARRIVAL RATE (λ)", lambdaBox);
 
         gSvcKind = Add(flow, "SERVICE DISTRIBUTION", svcKindBox);
-        gSvcCv = Add(flow, "SERVICE CV  (σ / mean)", svcCvBox);
+        gSvcCv = Add(flow, "SERVICE CV (σ / mean)", svcCvBox);
         gMu = Add(flow, "SERVICE RATE (μ)", muBox);
 
         gServers = Add(flow, "NUMBER OF SERVERS (c)", serversBox);
@@ -333,10 +362,11 @@ internal sealed class SidebarPanel : Panel
 
         flow.Controls.Add(previewLabel);
 
+        // Internal settings retained but hidden.
         gCustomers = Add(flow, "CUSTOMERS TO SIMULATE", customersBox);
-        Add(flow, "WARM-UP CUSTOMERS (discarded)", warmupBox);
-        Add(flow, "RANDOM SEED  (blank = random)", seedBox);
-        Add(flow, "REPLICATIONS  (>1 gives 95% CI)", repsBox);
+        gWarmup = Add(flow, "WARM-UP CUSTOMERS (discarded)", warmupBox);
+        gSeed = Add(flow, "RANDOM SEED (blank = random)", seedBox);
+        gReps = Add(flow, "REPLICATIONS (>1 gives 95% CI)", repsBox);
 
         useKfcBox.Size = new Size(244, 24);
         useKfcBox.Margin = new Padding(0, 6, 0, 4);
@@ -601,12 +631,18 @@ internal sealed class SidebarPanel : Panel
 
     /// <summary>
     /// Selects the queue discipline programmatically.
-    /// Index 0 = FCFS, Index 1 = Priority.
+    /// Index 0 = FCFS
+    /// Index 1 = Non-preemptive Priority
+    /// Index 2 = Preemptive Priority
     /// </summary>
     public void SetDiscipline(QueueDiscipline discipline)
     {
-        disciplineBox.SelectedIndex =
-            discipline == QueueDiscipline.Priority ? 1 : 0;
+        disciplineBox.SelectedIndex = discipline switch
+        {
+            QueueDiscipline.PreemptivePriority => 2,
+            QueueDiscipline.NonPreemptivePriority => 1,
+            _ => 0
+        };
     }
 
     /// <summary>
@@ -624,8 +660,8 @@ internal sealed class SidebarPanel : Panel
     // ================================================================
 
     /// <summary>
-    /// Parses the input controls and creates a QueueInputs object.
-    /// Returns false with a specific error message if a value is invalid.
+    /// Reads Lambda and Mu and creates a QueueInputs object.
+    /// All remaining settings are predefined internally.
     /// </summary>
     public bool TryReadInputs(
         out QueueInputs inputs,
@@ -636,160 +672,114 @@ internal sealed class SidebarPanel : Panel
 
         var model = (ModelKind)modelBox.SelectedIndex;
 
-        bool kfc = useKfcBox.Checked;
-        var session = SelectedSession;
-        var all = data?.Sessions.LastOrDefault();
-
-        double lambda = 1;
-        double mu = 1;
-        double arrCv = 1;
-        double svcCv = 1;
-
-        int customers;
-        int warmup;
-        int reps;
-
-        int? seed = null;
-
-        if (kfc)
-        {
-            if (session is null)
-            {
-                error = "No data loaded. Open the KFC CSV on the KFC Data tab first.";
-                return false;
-            }
-
-            lambda = session.Lambda;
-            mu = session.Mu;
-        }
-        else
-        {
-            // Read arrival and service rates.
-            if (!ParseDouble(
-                lambdaBox.Text,
-                "Arrival rate λ",
-                out lambda,
-                ref error))
-                return false;
-
-            if (!ParseDouble(
-                muBox.Text,
-                "Service rate μ",
-                out mu,
-                ref error))
-                return false;
-
-            // Read CV values only when their controls are visible.
-            if (gArrCv.Visible &&
-                !ParseDouble(
-                    arrCvBox.Text,
-                    "Arrival CV",
-                    out arrCv,
-                    ref error))
-                return false;
-
-            if (gSvcCv.Visible &&
-                !ParseDouble(
-                    svcCvBox.Text,
-                    "Service CV",
-                    out svcCv,
-                    ref error))
-                return false;
-        }
-
-        bool poissonArrivalModel = model is (ModelKind.MM1 or ModelKind.MMc or ModelKind.MG1 or ModelKind.MGc);
-        if (poissonArrivalModel && !kfc)
-        {
-            // Match the DES worksheet: use the Poisson count CDF and stop near 1 (99%).
-            // Lambda is treated as the mean arrival count over one model time unit.
-            if (!double.IsFinite(lambda) || lambda <= 0)
-            {
-                error = "Arrival rate must be a finite positive number before the automatic customer count can be calculated.";
-                return false;
-            }
-            customers = PoissonCountCutoff.CustomerRows(lambda);
-            string autoText = customers.ToString(CultureInfo.InvariantCulture);
-            if (customersBox.Text != autoText) customersBox.Text = autoText;
-        }
-        else if (!ParseInt(customersBox.Text, "Customers", out customers, ref error))
-        {
-            return false;
-        }
-
-        if (!ParseInt(
-            warmupBox.Text,
-            "Warm-up customers",
-            out warmup,
+        // Read arrival rate.
+        if (!ParseDouble(
+            lambdaBox.Text,
+            "Arrival rate λ",
+            out double lambda,
             ref error))
-            return false;
-
-        if (!ParseInt(
-            repsBox.Text,
-            "Replications",
-            out reps,
-            ref error))
-            return false;
-
-        if (!string.IsNullOrWhiteSpace(seedBox.Text))
         {
-            if (!int.TryParse(
-                seedBox.Text.Trim(),
-                NumberStyles.Integer,
-                CultureInfo.InvariantCulture,
-                out int sd) || sd < 0)
-            {
-                error =
-                    $"Random seed must be a whole number ≥ 0 or blank (got '{seedBox.Text.Trim()}').";
-
-                return false;
-            }
-
-            seed = sd;
+            return false;
         }
 
-        var arrKind =
-            ((KindItem)arrKindBox.SelectedItem!).Kind;
+        // Read service rate.
+        if (!ParseDouble(
+            muBox.Text,
+            "Service rate μ",
+            out double mu,
+            ref error))
+        {
+            return false;
+        }
 
-        var svcKind =
-            ((KindItem)svcKindBox.SelectedItem!).Kind;
+        // Both rates must be finite and positive.
+        if (!double.IsFinite(lambda) || lambda <= 0)
+        {
+            error = "Arrival rate λ must be a finite number greater than zero.";
+            return false;
+        }
 
-        var source = session ?? all;
+        if (!double.IsFinite(mu) || mu <= 0)
+        {
+            error = "Service rate μ must be a finite number greater than zero.";
+            return false;
+        }
+
+        // Distribution assumptions:
+        //
+        // M/M models:
+        // Exponential arrivals and exponential service.
+        //
+        // M/G models:
+        // Exponential arrivals and Gamma service.
+        //
+        // G/G models:
+        // Gamma arrivals and Gamma service.
+
+        bool generalArrival =
+            model is ModelKind.GG1 or ModelKind.GGc;
+
+        bool generalService =
+            model is ModelKind.MG1 or ModelKind.GG1
+                or ModelKind.MGc or ModelKind.GGc;
+
+        DistributionKind arrivalKind = generalArrival
+            ? DistributionKind.Gamma
+            : DistributionKind.Exponential;
+
+        DistributionKind serviceKind = generalService
+            ? DistributionKind.Gamma
+            : DistributionKind.Exponential;
+
+        // Exponential CV = 1.
+        // Gamma CV = 0.5 (shape k = 4).
+        double arrivalCv = generalArrival
+            ? GeneralDistributionCv
+            : 1.0;
+
+        double serviceCv = generalService
+            ? GeneralDistributionCv
+            : 1.0;
+
+        // Read selected scheduling discipline.
+        QueueDiscipline discipline = disciplineBox.SelectedIndex switch
+        {
+            1 => QueueDiscipline.NonPreemptivePriority,
+            2 => QueueDiscipline.PreemptivePriority,
+            _ => QueueDiscipline.FCFS
+        };
 
         // Build the input object passed to QueueRunner.
         inputs = new QueueInputs
         {
             Model = model,
-
-            // Pass the selected queue discipline to the Core project.
-            Discipline = disciplineBox.SelectedIndex == 1
-                ? QueueDiscipline.Priority
-                : QueueDiscipline.FCFS,
+            Discipline = discipline,
 
             Lambda = lambda,
             Mu = mu,
-            Servers = (int)serversBox.Value,
 
-            ArrivalKind = model is ModelKind.GG1 or ModelKind.GGc
-                ? arrKind
-                : DistributionKind.Exponential,
+            // Single-server models automatically use one server.
+            // Multi-server models use the internal default of two.
+            Servers = InternalServers,
 
-            ArrivalCv = arrCv,
+            ArrivalKind = arrivalKind,
+            ArrivalCv = arrivalCv,
 
-            ServiceKind = model is ModelKind.MG1 or ModelKind.GG1 or ModelKind.MGc or ModelKind.GGc
-                ? svcKind
-                : DistributionKind.Exponential,
+            ServiceKind = serviceKind,
+            ServiceCv = serviceCv,
 
-            ServiceCv = svcCv,
+            Customers = InternalCustomers,
+            Warmup = InternalWarmupCustomers,
 
-            Customers = customers,
-            Warmup = warmup,
-            Seed = seed,
-            Replications = reps,
+            // Null generates a random seed automatically.
+            Seed = null,
 
-            Session = kfc ? session : null,
+            Replications = InternalReplications,
 
-            EmpiricalInterArrivals = source?.InterArrivals,
-            EmpiricalServices = source?.Services
+            // Do not use recorded KFC data in this input workflow.
+            Session = null,
+            EmpiricalInterArrivals = null,
+            EmpiricalServices = null
         };
 
         return true;
@@ -870,106 +860,42 @@ internal sealed class SidebarPanel : Panel
         if (updating)
             return;
 
-        bool wasAutoCustomers = customersBox.ReadOnly;
-        if (!wasAutoCustomers) manualCustomersText = customersBox.Text;
         updating = true;
 
-        var model = (ModelKind)modelBox.SelectedIndex;
+        // Only Lambda and Mu are visible numerical inputs.
+        gLambda.Visible = true;
+        gMu.Visible = true;
 
-        bool kfc = useKfcBox.Checked && useKfcBox.Enabled;
+        // Hide all automatically configured settings.
+        gServers.Visible = false;
 
-        var arrKind =
-            ((KindItem)arrKindBox.SelectedItem!).Kind;
+        gArrKind.Visible = false;
+        gArrCv.Visible = false;
 
-        var svcKind =
-            ((KindItem)svcKindBox.SelectedItem!).Kind;
+        gSvcKind.Visible = false;
+        gSvcCv.Visible = false;
 
-        gServers.Visible = model is ModelKind.MMc or ModelKind.MGc or ModelKind.GGc;
+        gCustomers.Visible = false;
+        gWarmup.Visible = false;
+        gSeed.Visible = false;
+        gReps.Visible = false;
 
-        bool autoCustomers = !kfc && model is (ModelKind.MM1 or ModelKind.MMc or ModelKind.MG1 or ModelKind.MGc);
-        gCustomers.Caption.Text = autoCustomers
-            ? "CUSTOMERS AUTO (POISSON CDF ≥ 0.99)"
-            : "CUSTOMERS TO SIMULATE";
-        customersBox.ReadOnly = autoCustomers;
-        if (!autoCustomers && wasAutoCustomers)
-            customersBox.Text = manualCustomersText;
+        // KFC data replay is not part of this workflow.
+        useKfcBox.Visible = false;
+        gSession.Visible = false;
 
-        gArrKind.Visible =
-            (model is ModelKind.GG1 or ModelKind.GGc) && !kfc;
+        // Both rates remain editable.
+        gLambda.Input.Enabled = true;
+        gMu.Input.Enabled = true;
 
-        gArrCv.Visible =
-            gArrKind.Visible && DistributionFactory.UsesCv(arrKind);
-
-        gSvcKind.Visible =
-            (model is ModelKind.MG1 or ModelKind.GG1 or ModelKind.MGc or ModelKind.GGc) && !kfc;
-
-        gSvcCv.Visible =
-            gSvcKind.Visible && DistributionFactory.UsesCv(svcKind);
-
-        gSession.Visible = true;
-
-        // Rates obtained from data are shown but cannot be edited.
-        bool lambdaFromData =
-            kfc ||
-            ((model is ModelKind.GG1 or ModelKind.GGc) &&
-             arrKind == DistributionKind.Empirical);
-
-        bool muFromData =
-            kfc ||
-            ((model is ModelKind.MG1 or ModelKind.GG1 or ModelKind.MGc or ModelKind.GGc) &&
-             svcKind == DistributionKind.Empirical);
-
-        gLambda.Input.Enabled = !lambdaFromData;
-        gMu.Input.Enabled = !muFromData;
-
-        gLambda.Caption.Text = lambdaFromData
-            ? "ARRIVAL RATE (λ) – fitted from data"
-            : "ARRIVAL RATE (λ)";
-
-        gMu.Caption.Text = muFromData
-            ? "SERVICE RATE (μ) – fitted from data"
-            : "SERVICE RATE (μ)";
-
-        var source = SelectedSession;
-
-        if (source is { IsUsable: true })
-        {
-            if (lambdaFromData)
-            {
-                lambdaBox.Text = source.Lambda.ToString(
-                    "0.####",
-                    CultureInfo.InvariantCulture
-                );
-            }
-
-            if (muFromData)
-            {
-                muBox.Text = source.Mu.ToString(
-                    "0.####",
-                    CultureInfo.InvariantCulture
-                );
-            }
-        }
-
-        if (autoCustomers)
-        {
-            double rate = 0;
-            if (kfc && source is { IsUsable: true }) rate = source.Lambda;
-            else if (double.TryParse(lambdaBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double typedRate)) rate = typedRate;
-            if (double.IsFinite(rate) && rate >= 0)
-            {
-                string autoText = PoissonCountCutoff.CustomerRows(rate).ToString(CultureInfo.InvariantCulture);
-                if (customersBox.Text != autoText) customersBox.Text = autoText;
-            }
-        }
-
-        sessionBox.Enabled = sessionBox.Items.Count > 0;
+        gLambda.Caption.Text = "ARRIVAL RATE (λ)";
+        gMu.Caption.Text = "SERVICE RATE (μ)";
 
         updating = false;
     }
 
     /// <summary>
-    /// Updates the small parameter preview shown in the sidebar.
+    /// Updates the parameter preview shown in the sidebar.
     /// </summary>
     private void UpdatePreview()
     {
@@ -990,12 +916,18 @@ internal sealed class SidebarPanel : Panel
             {
                 $"E[S] = {N(r.MeanService)}   Var(S) = {N(r.VarService)}   Cs² = {N(r.Cs2)}",
 
-                (inputs.Model is ModelKind.GG1 or ModelKind.GGc) || inputs.UsesKfcData
+                (inputs.Model is ModelKind.GG1 or ModelKind.GGc)
                     ? $"λ = {N(r.Lambda)}   Ca² = {N(r.Ca2)}"
                     : $"λ = {N(r.Lambda)}",
 
                 $"ρ = {N(r.Rho)}" +
-                (r.Rho >= 1 ? "   ⚠ unstable (ρ ≥ 1)" : "")
+                (r.Rho >= 1 ? "   ⚠ unstable (ρ ≥ 1)" : ""),
+
+                inputs.Model is ModelKind.MG1 or ModelKind.MGc
+                    ? "Service distribution: Gamma (CV = 0.5)"
+                    : inputs.Model is ModelKind.GG1 or ModelKind.GGc
+                        ? "Arrival and service distributions: Gamma (CV = 0.5)"
+                        : "Arrival and service distributions: Exponential"
             };
 
             previewLabel.ForeColor = r.Rho >= 1

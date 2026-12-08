@@ -1,4 +1,8 @@
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using QueueingSuite.Core.Models;
 
 namespace QueueingSuite.Core.Simulation;
@@ -6,39 +10,41 @@ namespace QueueingSuite.Core.Simulation;
 /// <summary>
 /// Discrete-event simulation engine for queueing systems.
 ///
-/// The engine processes two types of events:
-/// 1. Arrival: A new customer enters the system.
-/// 2. Departure: A customer finishes service and leaves.
+/// Supported disciplines:
+/// 1. FCFS
+/// 2. Non-preemptive Priority
+/// 3. Preemptive Priority
 ///
-/// FCFS serves waiting customers in arrival order.
-/// Priority serves customers according to priority level:
-/// 3 = High, 2 = Medium, 1 = Low.
+/// Priority convention:
+/// 1 = Highest
+/// 2 = Medium
+/// 3 = Lowest
 ///
-/// Priority scheduling is non-preemptive. A customer already receiving
-/// service is not interrupted when a higher-priority customer arrives.
+/// Preemptive priority uses preemptive-resume scheduling.
+/// An interrupted customer keeps their remaining service time.
 /// </summary>
 public static class SimulationEngine
 {
-    // Departure events are processed before arrivals when both occur
-    // at exactly the same time.
+    // Departure events are processed before arrivals
+    // when both events have exactly the same timestamp.
     private enum Kind
     {
         Departure = 0,
         Arrival = 1
     }
 
-    // Represents one event in the future-event list.
+    // Represents an event in the future-event list.
+    // Generation identifies valid departure events.
     private readonly record struct FutureEvent(
         double Time,
         Kind Type,
         int Customer,
-        int Server
+        int Server,
+        int Generation = 0
     );
 
     /// <summary>
-    /// Executes one complete simulation run.
-    /// Progress is reported between 0 and 1.
-    /// Cancellation is supported through the cancellation token.
+    /// Executes one complete discrete-event simulation.
     /// </summary>
     public static SimulationResult Run(
         SimulationConfig cfg,
@@ -51,17 +57,16 @@ public static class SimulationEngine
         int c = cfg.Servers;
         int warmup = cfg.Warmup;
 
-        // Generate a seed when the user has not supplied one.
+        // Generate a seed if the user has not supplied one.
         int seed = cfg.Seed ?? Random.Shared.Next(1, int.MaxValue);
 
-        // Separate random streams make the simulation reproducible.
+        // Separate random streams make simulation reproducible.
         var arrivalRng = new Random(Seeds.Mix(seed, 1));
         var serviceRng = new Random(Seeds.Mix(seed, 2));
         var priorityRng = new Random(Seeds.Mix(seed, 3));
 
-        // Assign each customer a priority independently of arrival
-        // and service times. This makes comparisons between disciplines
-        // fair when the same seed is used.
+        // Assign each customer a priority independently.
+        // 1 = Highest, 2 = Medium, 3 = Lowest.
         var priorities = Enumerable.Range(0, n)
             .Select(_ => priorityRng.Next(1, 4))
             .ToArray();
@@ -69,8 +74,10 @@ public static class SimulationEngine
         cfg.Arrival.Reset();
         cfg.Service.Reset();
 
-        // Future-event list, ordered by event time and event sequence.
-        var fel = new PriorityQueue<FutureEvent, (double, int, long)>();
+        // Future-event list.
+        var fel =
+            new PriorityQueue<FutureEvent, (double, int, long)>();
+
         long eventSequence = 0;
 
         void Schedule(FutureEvent e)
@@ -81,24 +88,45 @@ public static class SimulationEngine
             );
         }
 
-        // Arrays store the important timestamps for every customer.
+        // Customer timing information.
         var arrivalT = new double[n];
-        var startT = new double[n];
+        var startT = Enumerable.Repeat(double.NaN, n).ToArray();
         var endT = new double[n];
-        var serverOf = new int[n];
+        var serverOf = Enumerable.Repeat(-1, n).ToArray();
+
+        // Service requirement and remaining service time.
+        // Service is sampled only once per customer.
+        var requiredService = Enumerable.Repeat(-1.0, n).ToArray();
+        var remainingService = Enumerable.Repeat(-1.0, n).ToArray();
+
+        // Total service actually received by each customer.
+        var totalService = new double[n];
+
+        // Time-weighted server busy time.
+        var busyTime = new double[c];
+
+        // Current customer on each server.
+        var activeCustomer = Enumerable.Repeat(-1, c).ToArray();
+
+        // Time at which each server's current service period began.
+        var serviceStartedAt = new double[c];
+
+        // A new generation invalidates an old departure event.
+        var serviceGeneration = new int[c];
+
+        // Number of customers already in the system when each
+        // customer arrives.
         var seen = new int[n];
 
-        // Waiting customers are ordered by:
-        // 1. Priority (higher priority first).
-        // 2. Arrival sequence (earlier arrival first).
+        // Waiting queue:
+        // Smaller priority value means higher priority.
+        // Customer index preserves arrival order for equal priorities.
         //
-        // Negative priority is used because PriorityQueue sorts
-        // priorities in ascending order.
-        var waiting = new PriorityQueue<int, (int PriorityKey, long ArrivalSequence)>();
+        // FCFS uses priority key 0 for every customer.
+        var waiting =
+            new PriorityQueue<int, (int PriorityKey, long ArrivalSequence)>();
 
-        long arrivalSequence = 0;
-
-        // True means that the corresponding server is currently busy.
+        // True means the server is currently busy.
         var busy = new bool[c];
 
         int inSystem = 0;
@@ -114,11 +142,11 @@ public static class SimulationEngine
         double areaN = 0;
         double areaNq = 0;
 
-        // StateTime[i] stores the total time spent with i customers
+        // StateTime[i] stores the time spent with i customers
         // inside the system.
         var stateTime = new List<double> { 0 };
 
-        // Event log used by the UI animation and Gantt chart.
+        // Event log for animation and visualisation.
         var events = new List<SimEvent>();
         bool truncated = false;
 
@@ -127,7 +155,6 @@ public static class SimulationEngine
             if (!cfg.LogEvents)
                 return;
 
-            // Avoid excessive memory usage for very large simulations.
             if (events.Count >= cfg.MaxLoggedEvents)
             {
                 truncated = true;
@@ -144,7 +171,7 @@ public static class SimulationEngine
             ));
         }
 
-        // Queue length history used for the queue-length chart.
+        // Queue length history.
         var qTimes = new List<double> { 0 };
         var qVals = new List<int> { 0 };
 
@@ -153,8 +180,7 @@ public static class SimulationEngine
             if (qVals[^1] == inQueue && qTimes[^1] != t)
                 return;
 
-            // If multiple changes happen at the same time,
-            // keep only the final queue length for that instant.
+            // Keep only the final queue length at the same timestamp.
             if (qTimes[^1] == t)
             {
                 qVals[^1] = inQueue;
@@ -166,8 +192,7 @@ public static class SimulationEngine
             }
         }
 
-        // Accumulate the area under the N(t) and Nq(t) curves.
-        // This allows calculation of time-weighted L and Lq.
+        // Accumulate time-weighted statistics.
         void Advance(double t)
         {
             if (measuring)
@@ -190,37 +215,74 @@ public static class SimulationEngine
         }
 
         /// <summary>
-        /// Starts service for a customer on a selected server.
+        /// Closes the current service period of a customer.
+        /// This is called at both preemption and departure.
+        /// </summary>
+        void CloseServiceSegment(int cust, int server, double t)
+        {
+            double started = serviceStartedAt[server];
+            double elapsed = Math.Max(0, t - started);
+
+            totalService[cust] += elapsed;
+
+            // Count only the part of service occurring inside
+            // the observation window.
+            double observedStart = Math.Max(started, t0);
+
+            if (measuring && t > observedStart)
+            {
+                busyTime[server] += t - observedStart;
+            }
+        }
+
+        /// <summary>
+        /// Starts or resumes service for a customer.
         /// </summary>
         void StartService(int cust, int server, double t)
         {
             busy[server] = true;
+            activeCustomer[server] = cust;
+            serviceStartedAt[server] = t;
 
-            double serviceTime = cfg.Service.Sample(serviceRng);
-
-            if (!double.IsFinite(serviceTime) || serviceTime < 0)
+            // Sample service time only when the customer
+            // receives service for the first time.
+            if (requiredService[cust] < 0)
             {
-                throw new InvalidOperationException(
-                    $"Service distribution produced an invalid time ({serviceTime})."
-                );
+                double serviceTime = cfg.Service.Sample(serviceRng);
+
+                if (!double.IsFinite(serviceTime) || serviceTime < 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Service distribution produced an invalid time ({serviceTime})."
+                    );
+                }
+
+                requiredService[cust] = serviceTime;
+                remainingService[cust] = serviceTime;
             }
 
-            startT[cust] = t;
-            endT[cust] = t + serviceTime;
+            // Preserve the first service-start time.
+            if (double.IsNaN(startT[cust]))
+                startT[cust] = t;
+
             serverOf[cust] = server;
 
-            // Schedule the customer's departure.
+            // Create a new generation for this service period.
+            int generation = ++serviceGeneration[server];
+
+            // Schedule completion using remaining service time.
             Schedule(new FutureEvent(
-                t + serviceTime,
+                t + remainingService[cust],
                 Kind.Departure,
                 cust,
-                server
+                server,
+                generation
             ));
 
             Log(t, SimEventType.StartService, cust, server);
         }
 
-        // Schedule the first customer's arrival.
+        // Schedule the first customer arrival.
         double firstGap = cfg.Arrival.Sample(arrivalRng);
         CheckGap(firstGap);
 
@@ -236,15 +298,30 @@ public static class SimulationEngine
         double endTime = 0;
         int steps = 0;
 
-        // Main discrete-event simulation loop.
+        // -----------------------------------------------------
+        // MAIN DISCRETE-EVENT SIMULATION LOOP
+        // -----------------------------------------------------
+
         while (fel.Count > 0)
         {
             var e = fel.Dequeue();
 
-            // Periodically report progress and check cancellation.
+            // Ignore departure events invalidated by preemption.
+            // This check must occur before advancing simulation time.
+            if (e.Type == Kind.Departure)
+            {
+                if (e.Generation != serviceGeneration[e.Server] ||
+                    activeCustomer[e.Server] != e.Customer)
+                {
+                    continue;
+                }
+            }
+
+            // Periodically check cancellation and report progress.
             if ((++steps & 4095) == 0)
             {
                 ct.ThrowIfCancellationRequested();
+
                 progress?.Report(
                     Math.Min(1.0, departed / (double)n)
                 );
@@ -256,14 +333,14 @@ public static class SimulationEngine
             // -------------------------------------------------
             // ARRIVAL EVENT
             // -------------------------------------------------
+
             if (e.Type == Kind.Arrival)
             {
                 int i = e.Customer;
 
                 arrivalT[i] = e.Time;
 
-                // Start collecting statistics when the first
-                // non-warmup customer arrives.
+                // Begin observation after the warm-up customers.
                 if (i == warmup)
                 {
                     measuring = true;
@@ -271,46 +348,148 @@ public static class SimulationEngine
                     lastT = e.Time;
                 }
 
-                // Record the number of customers present before
-                // this customer enters the system.
                 seen[i] = inSystem;
 
                 inSystem++;
 
-                // Check whether a server is available.
+                // Check for an available server.
                 int freeServer = Array.IndexOf(busy, false);
 
                 if (freeServer >= 0)
                 {
-                    // Customer enters service immediately.
                     Log(e.Time, SimEventType.Arrival, i, freeServer);
+
                     StartService(i, freeServer, e.Time);
                 }
                 else
                 {
-                    // No server is available, so the customer joins
-                    // the waiting queue.
-                    int priorityKey =
-                        cfg.Discipline == QueueDiscipline.Priority
-                            ? -priorities[i]
-                            : 0;
+                    bool preemptive =
+                        cfg.Discipline == QueueDiscipline.PreemptivePriority;
 
-                    waiting.Enqueue(
-                        i,
-                        (priorityKey, arrivalSequence++)
-                    );
+                    int victimServer = -1;
 
-                    inQueue++;
+                    // Find the lowest-priority active customer
+                    // who can be interrupted by the new arrival.
+                    if (preemptive)
+                    {
+                        for (int server = 0; server < c; server++)
+                        {
+                            int active = activeCustomer[server];
 
-                    if (measuring)
-                        maxQueue = Math.Max(maxQueue, inQueue);
+                            if (active < 0)
+                                continue;
 
-                    Log(e.Time, SimEventType.Arrival, i, -1);
+                            // Only a strictly higher-priority arrival
+                            // can interrupt active service.
+                            if (priorities[i] >= priorities[active])
+                                continue;
+
+                            // Select the lowest-priority active customer.
+                            if (victimServer < 0 ||
+                                priorities[active] >
+                                priorities[activeCustomer[victimServer]])
+                            {
+                                victimServer = server;
+                            }
+                        }
+                    }
+
+                    if (victimServer >= 0)
+                    {
+                        // Customer currently being interrupted.
+                        int interrupted = activeCustomer[victimServer];
+
+                        // Calculate service already received.
+                        double elapsed =
+                            e.Time - serviceStartedAt[victimServer];
+
+                        // Preserve the remaining service duration.
+                        remainingService[interrupted] = Math.Max(
+                            0,
+                            remainingService[interrupted] - elapsed
+                        );
+
+                        // Close the interrupted service period.
+                        CloseServiceSegment(
+                            interrupted,
+                            victimServer,
+                            e.Time
+                        );
+
+                        // Invalidate the interrupted customer's old
+                        // departure event.
+                        serviceGeneration[victimServer]++;
+
+                        // Release the server.
+                        busy[victimServer] = false;
+                        activeCustomer[victimServer] = -1;
+
+                        // The new customer joins the priority queue.
+                        waiting.Enqueue(
+                            i,
+                            (priorities[i], i)
+                        );
+
+                        inQueue++;
+
+                        // The interrupted customer also returns
+                        // to the waiting queue with remaining service.
+                        waiting.Enqueue(
+                            interrupted,
+                            (priorities[interrupted], interrupted)
+                        );
+
+                        inQueue++;
+
+                        Log(e.Time, SimEventType.Arrival, i, -1);
+
+                        Log(
+                            e.Time,
+                            SimEventType.Preempt,
+                            interrupted,
+                            victimServer
+                        );
+
+                        if (measuring)
+                            maxQueue = Math.Max(maxQueue, inQueue);
+
+                        // Select the highest-priority waiting customer.
+                        int nextCustomer = waiting.Dequeue();
+
+                        inQueue--;
+
+                        // Start or resume service.
+                        StartService(
+                            nextCustomer,
+                            victimServer,
+                            e.Time
+                        );
+                    }
+                    else
+                    {
+                        // No server can be interrupted.
+                        int priorityKey =
+                            cfg.Discipline == QueueDiscipline.FCFS
+                                ? 0
+                                : priorities[i];
+
+                        waiting.Enqueue(
+                            i,
+                            (priorityKey, i)
+                        );
+
+                        inQueue++;
+
+                        if (measuring)
+                            maxQueue = Math.Max(maxQueue, inQueue);
+
+                        Log(e.Time, SimEventType.Arrival, i, -1);
+                    }
                 }
 
                 MarkQueue(e.Time);
 
-                // Generate the next customer's arrival.
+                // Schedule the next customer arrival.
                 if (generated < n)
                 {
                     double gap = cfg.Arrival.Sample(arrivalRng);
@@ -330,34 +509,44 @@ public static class SimulationEngine
             // -------------------------------------------------
             // DEPARTURE EVENT
             // -------------------------------------------------
+
             else
             {
+                int cust = e.Customer;
+                int server = e.Server;
+
+                // Close the customer's final service period.
+                CloseServiceSegment(cust, server, e.Time);
+
+                remainingService[cust] = 0;
+
+                // Record final completion time.
+                endT[cust] = e.Time;
+
                 departed++;
                 inSystem--;
 
-                // The server becomes available.
-                busy[e.Server] = false;
+                // Release the server.
+                busy[server] = false;
+                activeCustomer[server] = -1;
 
                 Log(
                     e.Time,
                     SimEventType.Departure,
-                    e.Customer,
-                    e.Server
+                    cust,
+                    server
                 );
 
-                // If customers are waiting, select the next one
-                // according to the configured queue discipline.
+                // Select the next customer in the waiting queue.
                 if (waiting.Count > 0)
                 {
                     int nextCustomer = waiting.Dequeue();
 
                     inQueue--;
 
-                    // The released server immediately starts
-                    // serving the selected customer.
                     StartService(
                         nextCustomer,
-                        e.Server,
+                        server,
                         e.Time
                     );
                 }
@@ -376,7 +565,8 @@ public static class SimulationEngine
             ? new CustomerRecord[n]
             : Array.Empty<CustomerRecord>();
 
-        // Create one record for every customer when tracing is enabled.
+        // Create customer records.
+        // The existing CustomerRecord structure is preserved.
         for (int i = 0; cfg.KeepTrace && i < n; i++)
         {
             records[i] = new CustomerRecord(
@@ -392,8 +582,6 @@ public static class SimulationEngine
 
         double observed = endTime - t0;
 
-        var busyTime = new double[c];
-
         double sumWait = 0;
         double sumSys = 0;
 
@@ -404,10 +592,13 @@ public static class SimulationEngine
         // Warm-up customers are excluded.
         for (int i = warmup; i < n; i++)
         {
-            double wait = startT[i] - arrivalT[i];
+            double timeInSystem = endT[i] - arrivalT[i];
+
+            // Waiting includes every interruption period.
+            double wait = timeInSystem - totalService[i];
 
             sumWait += wait;
-            sumSys += endT[i] - arrivalT[i];
+            sumSys += timeInSystem;
 
             if (wait > 1e-12)
                 waited++;
@@ -415,20 +606,13 @@ public static class SimulationEngine
             counted++;
         }
 
-        // Calculate the busy time of each server.
-        // Service intervals are clipped to the observation window.
-        for (int i = 0; i < n; i++)
-        {
-            double from = Math.Max(startT[i], t0);
-
-            if (endT[i] > from)
-            {
-                busyTime[serverOf[i]] += endT[i] - from;
-            }
-        }
+        // Server busy time was accumulated separately for every
+        // continuous service period, including resumed service.
 
         var serverUtil = busyTime
-            .Select(b => observed > 0 ? Math.Min(1, b / observed) : 0)
+            .Select(b => observed > 0
+                ? Math.Min(1, b / observed)
+                : 0)
             .ToArray();
 
         double util = serverUtil.Length > 0
@@ -437,7 +621,7 @@ public static class SimulationEngine
 
         double sumState = stateTime.Sum();
 
-        // Return all statistics and event information.
+        // Return simulation results.
         return new SimulationResult
         {
             Model = cfg.Model,
@@ -473,6 +657,7 @@ public static class SimulationEngine
                 : 0,
 
             StateTime = stateTime.ToArray(),
+
             SeenByArrival = cfg.KeepTrace
                 ? seen
                 : Array.Empty<int>(),
@@ -491,7 +676,7 @@ public static class SimulationEngine
     }
 
     /// <summary>
-    /// Validates an inter-arrival time generated by the arrival distribution.
+    /// Validates an inter-arrival time.
     /// </summary>
     private static void CheckGap(double gap)
     {
@@ -504,15 +689,19 @@ public static class SimulationEngine
     }
 
     /// <summary>
-    /// Checks whether the simulation configuration contains valid values.
+    /// Validates the simulation configuration.
     /// </summary>
     private static void Validate(SimulationConfig cfg)
     {
         if (cfg.Servers < 1 || cfg.Servers > 50)
-            throw new ArgumentException("Servers must be between 1 and 50.");
+            throw new ArgumentException(
+                "Servers must be between 1 and 50."
+            );
 
         if (cfg.Customers < 1)
-            throw new ArgumentException("Number of customers must be at least 1.");
+            throw new ArgumentException(
+                "Number of customers must be at least 1."
+            );
 
         if (cfg.Warmup < 0 || cfg.Warmup >= cfg.Customers)
         {
@@ -530,19 +719,17 @@ public static class SimulationEngine
         }
 
         if (cfg.MaxLoggedEvents < 0)
-            throw new ArgumentException("MaxLoggedEvents cannot be negative.");
+            throw new ArgumentException(
+                "MaxLoggedEvents cannot be negative."
+            );
     }
 }
 
 /// <summary>
 /// Helper methods for creating independent random seeds.
-/// This allows separate arrival, service, and priority streams.
 /// </summary>
 public static class Seeds
 {
-    /// <summary>
-    /// Creates a reproducible seed for a particular random stream.
-    /// </summary>
     public static int Mix(int seed, int stream)
     {
         unchecked
