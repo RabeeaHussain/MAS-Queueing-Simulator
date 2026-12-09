@@ -23,7 +23,7 @@ Free NuGet packages only: OxyPlot.WindowsForms (charts), MathNet.Numerics (chi-s
 :: open a terminal in the QueueingSuite folder
 dotnet run --project QueueingSuite.App          :: start the dashboard  (or double-click run-app.bat)
 dotnet build QueueingSuite.sln                  :: 0 warnings, 0 errors
-dotnet test                                     :: 137 tests, all green
+dotnet test                                     :: run the xUnit test suite
 ```
 
 In VS Code: open the folder, `Terminal ▸ Run Task`, or just use the commands above. In Visual Studio: open `QueueingSuite.sln`, set
@@ -46,7 +46,7 @@ QueueingSuite.sln
     Models/       QueueInputs, AnalyticalResult, SimulationResult, ComparisonResult, Fmt
     QueueRunner.cs, InputValidator.cs   what the UI calls: typed inputs -> distributions, formulas, simulation, comparison
   QueueingSuite.App/         WinForms dashboard (net8.0-windows): MainForm + Controls/*  (no queueing math)
-  QueueingSuite.Tests/       xUnit, 137 tests
+  QueueingSuite.Tests/       xUnit test suite
   docs/   AUDIT.md   FORMULAS.md   TEST_REPORT.md
 ```
 The two original folders (`current ui`, `all models`) are untouched. Their ideas live on: the dashboard look-and-feel in `Controls/*`, the trace replay in `Data/TraceReplay.cs`.
@@ -55,22 +55,20 @@ The two original folders (`current ui`, `all models`) are untouched. Their ideas
 
 ### Sidebar (dark navy)
 * **Mode** – `Analytical` (formulas only; results update as you type), `Simulation` (discrete-event run), `Compare` (both, with % error).
-* **Model** and the fields that model needs (other fields are hidden, nothing is "dead"):
+* **Model** and the arrival rate λ and service rate μ. The selected model determines whether arrivals and service are exponential or general:
 
-  | Model | Fields |
-  |---|---|
-  | M/M/1 | λ, μ |
-  | M/M/c | λ, μ, number of servers c (1–50) |
-  | M/G/1 | λ, μ (mean service = 1/μ), service distribution, service CV (σ/mean) |
-  | G/G/1 | arrival distribution + CV, λ, service distribution + CV, μ |
-  | M/G/c | λ, service distribution + CV, μ, number of servers c (1–50) |
-  | G/G/c | arrival distribution + CV, λ, service distribution + CV, μ, number of servers c (1–50) |
+  | Model | Arrival process | Service process |
+  |---|---|---|
+  | M/M/1 | Exponential | Exponential |
+  | M/M/c | Exponential | Exponential |
+  | M/G/1 | Exponential | General; CV fitted from loaded data |
+  | G/G/1 | General; CV fitted from loaded data | General; CV fitted from loaded data |
+  | M/G/c | Exponential | General; CV fitted from loaded data |
+  | G/G/c | General; CV fitted from loaded data | General; CV fitted from loaded data |
 
-  Distributions: Exponential, Deterministic, Uniform, Normal (truncated at 0), Gamma, Erlang-k, Empirical (from the loaded data).
-  The grey text under the fields shows E[S], Var(S), Cs², Ca² and ρ for what you typed (turns amber if ρ ≥ 1).
-* **Customers** (default 10 000, max 2 000 000) for G/G/1 and G/G/c; M-arrival models choose the row count automatically from the Poisson CDF (≥ 0.99 over one time unit). **Warm-up** customers are excluded from statistics; **seed** (blank = random – the seed used is always shown),
-  **replications** (> 1 gives mean ± 95 % confidence interval).
-* **Use KFC data** – λ, μ (and Ca², Cs² for G/G/1) are fitted from the chosen session, and *Simulation* becomes a trace replay of the recorded customers.
+  General-distribution CVs are calculated from the loaded observations on each run (sample CV = √(fitted CV²)); a zero fitted CV uses deterministic times. If no suitable observations are loaded, the app reports an error instead of substituting a fixed CV. The grey preview shows the resolved moments and utilization.
+* **Customer rows** are determined automatically for every generated model using the Poisson cumulative probability for the entered arrival rate λ: the cutoff is the smallest row count for which P(N < rows) ≥ 0.99, treating λ as the mean over one time unit. The limit is 2 000 000 rows. Warm-up is capped at 1 000 customers and scaled down to at most 10% of the run so small cutoffs remain valid.
+* **Use KFC data** – λ and μ are fitted from the chosen session, and *Simulation* replays that session's recorded customer rows instead of generating synthetic customers.
 * **Run** (Enter also runs) and **Cancel**. Runs happen on a worker thread with a progress bar; the window never freezes.
   Errors are shown in red with a specific message (e.g. `Arrival rate λ: 'abc' is not a number`); ρ ≥ 1 is a warning, not a crash.
 
@@ -107,8 +105,7 @@ Analytical mode shows the formula value; Simulation mode shows the simulated val
   – its averages keep growing with the run length, so do not treat them as steady-state values.
 * **P0** = probability the system is empty. **P(wait)** = probability an arriving customer waits (Erlang C for M/M/c; ρ for M/M/1 and M/G/1; not defined for G/G/1).
 * **Time units** are whatever you type; the KFC data are in minutes.
-* Simulation vs formula: a run of 10 000 customers is noisy (a few %, more for Lq/Wq and for ρ near 1). Increase customers or use replications and watch the CI shrink.
-  200 000 customers × 10 replications agree with the formulas to < 2 % (`docs/TEST_REPORT.md`).
+* Simulation vs formula: the automatic Poisson cutoff is based on one time unit and can produce a small customer table, so simulated estimates can be noisy (especially Lq/Wq and when ρ is near 1). The larger runs in `docs/TEST_REPORT.md` are validation runs, not the dashboard's automatic row count.
 
 ### Simulation details
 Discrete-event engine: future-event list (arrival, departure), c servers, one FCFS line, lowest-numbered idle server first.
