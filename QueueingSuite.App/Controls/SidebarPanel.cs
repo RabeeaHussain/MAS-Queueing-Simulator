@@ -14,7 +14,7 @@ internal enum StatusKind { Info, Good, Warning, Error }
 /// <summary>
 /// The dark navy sidebar: mode selector, model, queue discipline,
 /// Lambda and Mu inputs, run controls and status.
-/// All other simulation settings are predefined internally.
+/// Customer count and general-distribution CVs are calculated from the arrival rate and loaded data.
 /// </summary>
 internal sealed class SidebarPanel : Panel
 {
@@ -100,7 +100,7 @@ internal sealed class SidebarPanel : Panel
     };
 
     private readonly TextBox svcCvBox = new() { Text = "1" };
-    private readonly TextBox customersBox = new() { Text = "10000" };
+    private readonly TextBox customersBox = new();
     private readonly TextBox warmupBox = new() { Text = "0" };
     private readonly TextBox seedBox = new() { Text = "" };
     private readonly TextBox repsBox = new() { Text = "1" };
@@ -161,9 +161,6 @@ internal sealed class SidebarPanel : Panel
     // Internal simulation settings
     // ================================================================
 
-    // Fixed number of customers generated for each simulation.
-    private const int InternalCustomers = 10_000;
-
     // Initial customers excluded from the measured statistics.
     private const int InternalWarmupCustomers = 1_000;
 
@@ -174,12 +171,8 @@ internal sealed class SidebarPanel : Panel
     // Single-server models use one server automatically.
     private const int InternalServers = 2;
 
-    // Gamma distributions use CV = 0.5 (Gamma shape k = 4).
-    private const double GeneralDistributionCv = 0.5;
-
     private AppData? data;
     private bool updating;
-    private string manualCustomersText = "10000";
 
     public event EventHandler? RunClicked;
     public event EventHandler? CancelClicked;
@@ -660,8 +653,7 @@ internal sealed class SidebarPanel : Panel
     // ================================================================
 
     /// <summary>
-    /// Reads Lambda and Mu and creates a QueueInputs object.
-    /// All remaining settings are predefined internally.
+    /// Reads rates and creates inputs with a Poisson-based customer count and data-fitted CVs.
     /// </summary>
     public bool TryReadInputs(
         out QueueInputs inputs,
@@ -671,25 +663,26 @@ internal sealed class SidebarPanel : Panel
         error = null;
 
         var model = (ModelKind)modelBox.SelectedIndex;
+        var session = useKfcBox.Checked ? SelectedSession : null;
 
-        // Read arrival rate.
-        if (!ParseDouble(
-            lambdaBox.Text,
-            "Arrival rate λ",
-            out double lambda,
-            ref error))
+        if (useKfcBox.Checked && session is null)
         {
+            error = "Select a usable data session to fit λ and μ.";
             return false;
         }
 
-        // Read service rate.
-        if (!ParseDouble(
-            muBox.Text,
-            "Service rate μ",
-            out double mu,
-            ref error))
+        double lambda, mu;
+        if (session is not null)
         {
-            return false;
+            lambda = session.Lambda;
+            mu = session.Mu;
+        }
+        else
+        {
+            // Read arrival and service rates unless they are fitted from a selected data session.
+            if (!ParseDouble(lambdaBox.Text, "Arrival rate λ", out lambda, ref error) ||
+                !ParseDouble(muBox.Text, "Service rate μ", out mu, ref error))
+                return false;
         }
 
         // Both rates must be finite and positive.
@@ -731,15 +724,19 @@ internal sealed class SidebarPanel : Panel
             ? DistributionKind.Gamma
             : DistributionKind.Exponential;
 
-        // Exponential CV = 1.
-        // Gamma CV = 0.5 (shape k = 4).
-        double arrivalCv = generalArrival
-            ? GeneralDistributionCv
-            : 1.0;
+        double arrivalCv = 1.0;
+        double serviceCv = 1.0;
+        var cvFit = session ?? data?.Sessions.LastOrDefault(s => s.Name == "All data");
 
-        double serviceCv = generalService
-            ? GeneralDistributionCv
-            : 1.0;
+        if (generalArrival && !TryGetFittedCv(cvFit, service: false, out arrivalCv, out error))
+            return false;
+        if (generalService && !TryGetFittedCv(cvFit, service: true, out serviceCv, out error))
+            return false;
+
+        if (generalArrival && arrivalCv == 0)
+            arrivalKind = DistributionKind.Deterministic;
+        if (generalService && serviceCv == 0)
+            serviceKind = DistributionKind.Deterministic;
 
         // Read selected scheduling discipline.
         QueueDiscipline discipline = disciplineBox.SelectedIndex switch
@@ -750,6 +747,11 @@ internal sealed class SidebarPanel : Panel
         };
 
         // Build the input object passed to QueueRunner.
+        int customers = session?.Count ?? PoissonCountCutoff.CustomerRows(lambda);
+        int warmup = session is null
+            ? Math.Min(InternalWarmupCustomers, customers / 10)
+            : 0;
+
         inputs = new QueueInputs
         {
             Model = model,
@@ -768,20 +770,47 @@ internal sealed class SidebarPanel : Panel
             ServiceKind = serviceKind,
             ServiceCv = serviceCv,
 
-            Customers = InternalCustomers,
-            Warmup = InternalWarmupCustomers,
+            Customers = customers,
+            Warmup = warmup,
 
             // Null generates a random seed automatically.
             Seed = null,
 
             Replications = InternalReplications,
 
-            // Do not use recorded KFC data in this input workflow.
-            Session = null,
+            // A selected session supplies fitted rates and is replayed rather than generated.
+            Session = session,
             EmpiricalInterArrivals = null,
             EmpiricalServices = null
         };
 
+        return true;
+    }
+
+    private static bool TryGetFittedCv(
+        SessionFit? fit,
+        bool service,
+        out double cv,
+        out string? error)
+    {
+        cv = 0;
+        error = null;
+
+        var observations = service ? fit?.Services : fit?.InterArrivals;
+        if (fit is null || observations is null || observations.Count < 2)
+        {
+            error = "At least two loaded observations are required to fit the selected distribution CV.";
+            return false;
+        }
+
+        double squaredCv = service ? fit.Cs2 : fit.Ca2;
+        if (!double.IsFinite(squaredCv) || squaredCv < 0)
+        {
+            error = $"Could not calculate the {(service ? "service" : "arrival")} CV from the loaded data.";
+            return false;
+        }
+
+        cv = Math.Sqrt(squaredCv);
         return true;
     }
 
@@ -847,9 +876,6 @@ internal sealed class SidebarPanel : Panel
     {
         if (updating)
             return;
-
-        if (!customersBox.ReadOnly)
-            manualCustomersText = customersBox.Text;
 
         UpdatePreview();
         InputsChanged?.Invoke(this, EventArgs.Empty);
@@ -920,13 +946,13 @@ internal sealed class SidebarPanel : Panel
                     ? $"λ = {N(r.Lambda)}   Ca² = {N(r.Ca2)}"
                     : $"λ = {N(r.Lambda)}",
 
-                $"ρ = {N(r.Rho)}" +
+                $"ρ = {N(r.Rho)}   Customers = {inputs.Customers:N0}" +
                 (r.Rho >= 1 ? "   ⚠ unstable (ρ ≥ 1)" : ""),
 
                 inputs.Model is ModelKind.MG1 or ModelKind.MGc
-                    ? "Service distribution: Gamma (CV = 0.5)"
+                    ? $"Service distribution: {inputs.ServiceKind} (CV = {N(inputs.ServiceCv)})"
                     : inputs.Model is ModelKind.GG1 or ModelKind.GGc
-                        ? "Arrival and service distributions: Gamma (CV = 0.5)"
+                        ? $"Arrival: {inputs.ArrivalKind} (CV = {N(inputs.ArrivalCv)}); service: {inputs.ServiceKind} (CV = {N(inputs.ServiceCv)})"
                         : "Arrival and service distributions: Exponential"
             };
 

@@ -10,6 +10,14 @@ public class DataTests
 
     private const string TandemHeader = "CustomerID,ArrivalMins,Q1StartMins,Q1EndMins,Q2EndMins,WaitQ1,ServiceQ1,ServiceQ2";
 
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(4, 10)]
+    public void Poisson_cutoff_returns_rows_for_the_requested_arrival_rate(double lambda, int expectedRows)
+    {
+        Assert.Equal(expectedRows, PoissonCountCutoff.CustomerRows(lambda));
+    }
+
     // ---------------------------------------------------------------- loader
     [Fact]
     public void Loads_the_tandem_file()
