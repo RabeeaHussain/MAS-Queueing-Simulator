@@ -42,8 +42,9 @@ public sealed record SimulationConfig
 
     /// <summary>
     /// Total number of customers generated during the simulation.
+    /// Zero selects an automatic count from the arrival-rate Poisson cutoff.
     /// </summary>
-    public int Customers { get; init; } = 10_000;
+    public int Customers { get; init; }
 
     /// <summary>
     /// Number of initial customers excluded from statistical calculations.

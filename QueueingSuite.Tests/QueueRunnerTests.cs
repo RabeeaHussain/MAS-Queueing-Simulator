@@ -1,4 +1,5 @@
 using QueueingSuite.Core;
+using QueueingSuite.Core.Analytical;
 using QueueingSuite.Core.Data;
 using QueueingSuite.Core.Models;
 using QueueingSuite.Core.Simulation;
@@ -10,6 +11,17 @@ public class QueueRunnerTests
     private static string DataFile(string name) => Path.Combine(AppContext.BaseDirectory, "Data", name);
     private static IReadOnlyList<SessionFit> Sessions() =>
         DataSessions.Split(CsvDataLoader.Load(DataFile("kfc_tandem_data.csv")).Customers);
+
+    [Fact]
+    public void Omitted_customer_count_uses_the_resolved_arrival_rate_cutoff()
+    {
+        var run = QueueRunner.Run(
+            new QueueInputs { Model = ModelKind.MM1, Lambda = 4, Mu = 6, Seed = 3 },
+            RunMode.Simulation);
+
+        Assert.Equal(PoissonCountCutoff.CustomerRows(4), run.Simulation!.First.TotalCustomers);
+        Assert.Equal(PoissonCountCutoff.CustomerRows(4), run.Inputs.Customers);
+    }
 
     // ---------------------------------------------------------------- the acceptance scenarios from the brief
     [Fact]
@@ -133,7 +145,7 @@ public class QueueRunnerTests
     [InlineData(4, double.PositiveInfinity, 1, 1000, 0, "Service rate")]
     [InlineData(4, 6, 0, 1000, 0, "servers")]
     [InlineData(4, 6, 51, 1000, 0, "servers")]
-    [InlineData(4, 6, 2, 0, 0, "customers")]
+    [InlineData(4, 6, 2, -1, 0, "customers")]
     [InlineData(4, 6, 2, 100, 100, "Warm-up")]
     [InlineData(4, 6, 2, 100, -1, "Warm-up")]
     public void Validation_gives_specific_messages(double lambda, double mu, int c, int customers, int warmup, string fragment)

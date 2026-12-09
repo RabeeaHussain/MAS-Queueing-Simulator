@@ -127,7 +127,7 @@ internal sealed class ResultsPanel : UserControl
                 grid.Rows[idx].Cells["formula"].Style.ForeColor = Theme.BadInk;
         }
         tableNote.Text = a.IsStable
-            ? $"Formulas: {a.Method}. " + (mode == RunMode.Compare ? "% error = (simulated − formula) / formula (green ≤ 3%, amber ≤ 10%). One run of 10,000 customers is noisy by a few %: raise customers or replications to tighten it." : "")
+            ? $"Formulas: {a.Method}. " + (mode == RunMode.Compare ? "% error = (simulated − formula) / formula (green ≤ 3%, amber ≤ 10%). A single run can be noisy: raise customers or replications to tighten it." : "")
             : "Formulas need ρ < 1. The simulation / trace is still shown (the queue keeps growing, so its averages depend on run length).";
 
         // ---- banner ----

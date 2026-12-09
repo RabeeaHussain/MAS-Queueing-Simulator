@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using QueueingSuite.Core.Analytical;
 using QueueingSuite.Core.Models;
 
 namespace QueueingSuite.Core.Simulation;
@@ -51,9 +52,20 @@ public static class SimulationEngine
         IProgress<double>? progress = null,
         CancellationToken ct = default)
     {
-        Validate(cfg);
-
         int n = cfg.Customers;
+        if (n == 0)
+        {
+            n = PoissonCountCutoff.CustomerRows(1 / cfg.Arrival.Mean);
+            if (n > InputValidator.MaxCustomers)
+            {
+                throw new ArgumentException(
+                    $"Number of customers is limited to {InputValidator.MaxCustomers:N0}."
+                );
+            }
+        }
+
+        Validate(cfg, n);
+
         int c = cfg.Servers;
         int warmup = cfg.Warmup;
 
@@ -691,19 +703,19 @@ public static class SimulationEngine
     /// <summary>
     /// Validates the simulation configuration.
     /// </summary>
-    private static void Validate(SimulationConfig cfg)
+    private static void Validate(SimulationConfig cfg, int customers)
     {
         if (cfg.Servers < 1 || cfg.Servers > 50)
             throw new ArgumentException(
                 "Servers must be between 1 and 50."
             );
 
-        if (cfg.Customers < 1)
+        if (customers < 1)
             throw new ArgumentException(
                 "Number of customers must be at least 1."
             );
 
-        if (cfg.Warmup < 0 || cfg.Warmup >= cfg.Customers)
+        if (cfg.Warmup < 0 || cfg.Warmup >= customers)
         {
             throw new ArgumentException(
                 "Warm-up must be >= 0 and smaller than the number of customers."
@@ -711,7 +723,7 @@ public static class SimulationEngine
         }
 
         if (cfg.CustomerIds is not null &&
-            cfg.CustomerIds.Count < cfg.Customers)
+            cfg.CustomerIds.Count < customers)
         {
             throw new ArgumentException(
                 "CustomerIds must have one entry per customer."

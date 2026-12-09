@@ -203,7 +203,9 @@ public static class QueueRunner
             Service = r.Service,
 
             // Simulation settings
-            Customers = i.Customers,
+            Customers = i.Customers == 0
+                ? i.Session?.Count ?? PoissonCountCutoff.CustomerRows(r.Lambda)
+                : i.Customers,
             Warmup = i.Warmup,
             Seed = i.Seed
         };
@@ -229,6 +231,11 @@ public static class QueueRunner
             throw new ArgumentException(
                 string.Join(" ", validation.Errors)
             );
+        }
+
+        if (i.Customers == 0)
+        {
+            i = i with { Customers = ResolveAutomaticCustomerCount(i) };
         }
 
         var resolved = Resolve(i);
@@ -279,6 +286,18 @@ public static class QueueRunner
             Comparison = comparison,
             Warnings = validation.Warnings
         };
+    }
+
+// generate the actual customer count when the user leaves it at zero. 
+// This is done by calculating the expected number of arrivals during a 
+// time period that is long enough to capture the queue's behavior, 
+// based on the arrival rate (lambda) and the service rate (mu). 
+    internal static int ResolveAutomaticCustomerCount(QueueInputs i)
+    {
+        if (i.Session is { } session)
+            return session.Count;
+
+        return PoissonCountCutoff.CustomerRows(Resolve(i).Lambda);
     }
 
     /// <summary>

@@ -116,22 +116,40 @@ public static class InputValidator
         // SIMULATION SETTINGS VALIDATION
         // -----------------------------------------------------
 
-        if (i.Customers < 1)
+        int customers = i.Customers;
+        bool customerCountAvailable = customers != 0;
+        if (customers == 0 && v.IsValid)
         {
-            v.Errors.Add("Number of customers must be at least 1.");
+            try
+            {
+                customers = QueueRunner.ResolveAutomaticCustomerCount(i);
+                customerCountAvailable = true;
+            }
+            catch (ArgumentException ex)
+            {
+                v.Errors.Add(ex.Message);
+            }
         }
-        else if (i.Customers > MaxCustomers)
+
+        if (customerCountAvailable)
         {
-            v.Errors.Add(
-                $"Number of customers is limited to {MaxCustomers:N0}."
-            );
+            if (customers < 1)
+            {
+                v.Errors.Add("Number of customers must be at least 1.");
+            }
+            else if (customers > MaxCustomers)
+            {
+                v.Errors.Add(
+                    $"Number of customers is limited to {MaxCustomers:N0}."
+                );
+            }
         }
 
         if (i.Warmup < 0)
         {
             v.Errors.Add("Warm-up customers cannot be negative.");
         }
-        else if (i.Customers >= 1 && i.Warmup >= i.Customers)
+        else if (customerCountAvailable && customers >= 1 && i.Warmup >= customers)
         {
             v.Errors.Add(
                 "Warm-up must be smaller than the number of customers."
@@ -144,7 +162,8 @@ public static class InputValidator
         }
 
         if (i.Replications > 1 &&
-            (long)i.Replications * i.Customers > 50_000_000)
+            customerCountAvailable &&
+            (long)i.Replications * customers > 50_000_000)
         {
             v.Errors.Add(
                 "Replications × customers is too large (limit 50 million simulated customers per run)."
@@ -198,7 +217,7 @@ public static class InputValidator
                 // A very large warm-up period reduces the number
                 // of customers available for statistics.
                 if (i.Warmup > 0 &&
-                    i.Warmup > i.Customers / 2)
+                    i.Warmup > customers / 2)
                 {
                     v.Warnings.Add(
                         "Warm-up discards more than half of the customers."

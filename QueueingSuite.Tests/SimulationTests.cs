@@ -21,6 +21,31 @@ public class SimulationTests
         Assert.True(Math.Abs(actual - expected) / expected <= tol,
             $"{what}: simulated {actual:F4} vs analytical {expected:F4} ({100 * Math.Abs(actual - expected) / expected:F2}% off, tolerance {tol:P0})");
 
+    [Fact]
+    public void Omitted_config_customer_count_uses_arrival_rate_cutoff()
+    {
+        var result = SimulationEngine.Run(new SimulationConfig
+        {
+            Arrival = new ExponentialDistribution(4),
+            Service = new ExponentialDistribution(6),
+            Seed = Seed,
+            LogEvents = false
+        });
+
+        Assert.Equal(PoissonCountCutoff.CustomerRows(4), result.TotalCustomers);
+    }
+
+    [Fact]
+    public void Automatic_customer_count_respects_the_core_limit()
+    {
+        Assert.Throws<ArgumentException>(() => SimulationEngine.Run(new SimulationConfig
+        {
+            Arrival = new ExponentialDistribution(3_000_000),
+            Service = new ExponentialDistribution(6),
+            LogEvents = false
+        }));
+    }
+
     // A single 200,000-customer run has a sampling standard deviation of about 1.4% (L) to 2.3% (Lq) of the true value
     // (measured over 40 seeds: no bias, see docs/TEST_REPORT.md), so a hard 3% bar on ONE run fails for some seeds.
     // The accuracy tests therefore average 10 independent replications (sd ~0.5%) and keep the 3% tolerance.
@@ -256,7 +281,7 @@ public class SimulationTests
 
     [Theory]
     [InlineData(0, 10, 0)]
-    [InlineData(1, 0, 0)]
+    [InlineData(1, -1, 0)]
     [InlineData(1, 10, 10)]
     [InlineData(51, 10, 0)]
     public void Invalid_configs_throw(int servers, int customers, int warmup)
