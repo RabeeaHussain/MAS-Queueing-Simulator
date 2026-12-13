@@ -9,11 +9,9 @@ replays them through the same models.
 
 For a source-linked walkthrough of the simulator, formulas, data fitting, and viva questions, see the [Word guide](./PROJECT_GUIDE.docx) or its [Markdown source](./PROJECT_GUIDE.md).
 
-<img width="1336" height="861" alt="image" src="https://github.com/user-attachments/assets/92574bf9-2a28-43a0-93ad-acbc4c821a3b" />
-
-
-
-<img width="1355" height="859" alt="image" src="https://github.com/user-attachments/assets/6ea43235-69fb-439d-bafa-6fc2b9918b43" />
+| Analytical mode | Simulation mode |
+|:--:|:--:|
+| ![QUEUE LAB dashboard in Analytical mode](./screenshots/analytical-dashboard.png) | ![QUEUE LAB dashboard in Simulation mode](./screenshots/simulation-dashboard.png) |
 
 ---
 
