@@ -82,16 +82,18 @@ Utilization (%), L, Lq, W, Wq, Customers served – plus a strip with ρ, P0, P(
 Analytical mode shows formula values; Simulation mode shows simulated values (± CI when using replications).
 
 ### Tabs
-1. **Results & formulas** – table (Measure | Analytical | Simulated | % error; green ≤ 3 %, amber ≤ 10 %) and the **Formula workings** panel:
-   every formula with your numbers, e.g. `ρ = λ/μ = 4/6 = 0.6667`, `Lq = ρ²/(1−ρ) = 0.4444/0.3333 = 1.3333`, followed by how each simulated number was measured.
+1. **Results & formulas** – a table of measures with analytical and/or simulated values, plus the **Formula workings** panel:
+   every formula with your numbers, e.g. `ρ = λ/μ = 4/6 = 0.6667`, `Lq = ρ²/(1−ρ) = 0.4444/0.3333 = 1.3333`, followed by how each simulated number was measured. Simulation intervals are shown when replications are enabled. There is no separate Compare tab or percentage-error score.
 2. **Queue animation** – entrance → FIFO waiting line (capped, "+N more") → c server boxes → exit. Idle servers are green, busy ones amber (red when the line is long)
    and show the customer number. Play / Pause / Step / Restart and a speed slider replay the simulation's own event log. The log is capped at 30 000 events (≈ 10 000 customers).
 3. **Charts** – (a) Lq vs ρ with the operating point (and the simulated point), (b) running mean of Wq vs customer number with the formula as a dashed line,
    (c) number in queue over time (step plot), (d) waiting-time histogram, (e) per-server utilization (M/M/c).
 4. **Customers** – the first N customers (N adjustable) with arrival, start, wait, service, end, time in system and server;
-   **Export CSV…** writes the inputs, the analytical-vs-simulated table (as `#` comment lines) and the **full** customer trace.
+   **Export CSV…** writes the inputs, the available analytical/simulation results (as `#` comment lines) and the **full** customer trace.
 5. **KFC data** – loaded file, fitted λ, μ, ρ, Ca², Cs² for Session 1 / Session 2 / All, and every model side by side with the trace replay
-   (unstable sessions are marked in red). `Open CSV…` loads either file format; `Use in dashboard` sends a session to the sidebar.
+   (unstable sessions are marked in red). This data view is retained; it is not a general-purpose Compare tab. `Open CSV…` loads either file format; `Use in dashboard` sends a session to the sidebar.
+
+The current release does not include a chi-square goodness-of-fit feature or its related UI/backend logic. Distribution inputs and simulation remain available as described above.
 
 ## 4. The models – assumptions and how to read the results
 
