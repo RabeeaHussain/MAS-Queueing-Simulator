@@ -55,7 +55,7 @@ public static class SimulationEngine
         int n = cfg.Customers;
         if (n == 0)
         {
-            n = PoissonCountCutoff.CustomerRows(1 / cfg.Arrival.Mean);
+            n = Math.Max(InputValidator.MinimumGeneratedCustomers, PoissonCountCutoff.CustomerRows(1 / cfg.Arrival.Mean));
             if (n > InputValidator.MaxCustomers)
             {
                 throw new ArgumentException(
@@ -710,10 +710,13 @@ public static class SimulationEngine
                 "Servers must be between 1 and 50."
             );
 
-        if (customers < 1)
+        if (!cfg.IsTraceReplay && customers < InputValidator.MinimumGeneratedCustomers)
             throw new ArgumentException(
-                "Number of customers must be at least 1."
+                $"Number of generated customers must be at least {InputValidator.MinimumGeneratedCustomers}."
             );
+
+        if (customers < 1)
+            throw new ArgumentException("A simulation must include at least one customer.");
 
         if (cfg.Warmup < 0 || cfg.Warmup >= customers)
         {

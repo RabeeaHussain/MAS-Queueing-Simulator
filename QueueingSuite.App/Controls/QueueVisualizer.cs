@@ -256,7 +256,7 @@ internal sealed class QueueVisualizer : Control
         if (!HasData)
         {
             using var f = Theme.Font(11);
-            TextRenderer.DrawText(gfx, "Run Simulation or Run & Compare to watch the queue.\nEach arrival, service start and departure of the run is replayed here.",
+            TextRenderer.DrawText(gfx, "Run a simulation to watch the queue.\nEach arrival, service start and departure is replayed here.",
                 f, ClientRectangle, Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
             return;
         }

@@ -84,6 +84,9 @@ public sealed record SimulationConfig
     /// IDs are provided in customer arrival order.
     /// </summary>
     public IReadOnlyList<int>? CustomerIds { get; init; }
+
+    /// <summary>True when recorded customer times are replayed instead of generated.</summary>
+    public bool IsTraceReplay { get; init; }
 }
 
 /// <summary>

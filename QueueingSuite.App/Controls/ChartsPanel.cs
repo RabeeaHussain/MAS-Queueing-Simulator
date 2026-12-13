@@ -76,7 +76,7 @@ internal sealed class ChartsPanel : UserControl
 
     public void ShowRun(RunOutput run)
     {
-        const string needSim = "This chart comes from a simulation.\nSwitch to Simulation or Compare mode and press Run.";
+        const string needSim = "This chart comes from a simulation.\nSelect Simulation mode and press Run.";
         lqHost.Show(BuildLqVsRho(run), "");
         var sim = run.Simulation?.First;
         convHost.Show(sim is null ? null : BuildConvergence(run, sim), needSim);

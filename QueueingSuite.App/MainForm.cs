@@ -18,7 +18,6 @@ internal sealed class MainForm : Form
     private readonly ResultsPanel results = new();
     private readonly AnimationPanel animation = new();
     private readonly ChartsPanel charts = new();
-    private readonly ChiSquarePanel chiSquare = new();
     private readonly CustomersPanel customers = new();
     private readonly KfcDataPanel kfcPanel;
     private readonly TabControl tabs = new();
@@ -44,7 +43,6 @@ internal sealed class MainForm : Form
         data.LoadDefault();
         kfcPanel = new KfcDataPanel(data);
         sidebar.SetData(data);
-        chiSquare.SetData(data);
 
         // ---- main area ----
         var main = new Panel { Dock = DockStyle.Fill, Padding = new Padding(22, 16, 22, 12), BackColor = Theme.Background };
@@ -67,7 +65,6 @@ internal sealed class MainForm : Form
         AddTab("Results & formulas", results);
         AddTab("Queue animation", animation);
         AddTab("Charts", charts);
-        AddTab("Chi-square tests", chiSquare);
         AddTab("Customers", customers);
         AddTab("KFC data", kfcPanel);
 
@@ -122,7 +119,6 @@ internal sealed class MainForm : Form
     internal void SelectTab(int index) => tabs.SelectedIndex = index;
     internal SidebarPanel Sidebar => sidebar;
     internal ChartsPanel Charts => charts;
-    internal ChiSquarePanel ChiSquare => chiSquare;
     internal AnimationPanel Animation => animation;
     internal KfcDataPanel Kfc => kfcPanel;
 
@@ -131,7 +127,7 @@ internal sealed class MainForm : Form
         {
             RunMode.Analytical => "Analytical mode – steady-state formulas with your numbers substituted",
             RunMode.Simulation => "Simulation mode – discrete-event simulation results",
-            _ => "Compare mode – formulas versus discrete-event simulation"
+            _ => "Simulation mode – discrete-event simulation results"
         };
 
     private void OnModeChanged()
@@ -214,8 +210,6 @@ internal sealed class MainForm : Form
         charts.ShowRun(run);
         animation.LoadRun(run.Simulation?.First);
         customers.ShowRun(run);
-        chiSquare.SetRun(run.Simulation is null ? null : run);
-
         var a = run.Analytical;
         string what = run.Mode switch
         {

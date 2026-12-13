@@ -26,10 +26,6 @@ public sealed class RunOutput
     public ReplicationSummary? Simulation { get; init; }
 
     /// <summary>
-    /// Comparison between analytical and simulated results.
-    /// </summary>
-    public ComparisonResult? Comparison { get; init; }
-
     /// <summary>
     /// Warnings generated while validating the input parameters.
     /// </summary>
@@ -43,7 +39,7 @@ public sealed class RunOutput
 /// 1. Resolves user inputs into distributions and model parameters.
 /// 2. Calculates analytical results.
 /// 3. Builds simulation configurations.
-/// 4. Runs simulations and compares their results.
+/// 4. Runs simulations when requested.
 /// </summary>
 public static class QueueRunner
 {
@@ -204,7 +200,7 @@ public static class QueueRunner
 
             // Simulation settings
             Customers = i.Customers == 0
-                ? i.Session?.Count ?? PoissonCountCutoff.CustomerRows(r.Lambda)
+                ? i.Session?.Count ?? Math.Max(InputValidator.MinimumGeneratedCustomers, PoissonCountCutoff.CustomerRows(r.Lambda))
                 : i.Customers,
             Warmup = i.Warmup,
             Seed = i.Seed
@@ -215,7 +211,6 @@ public static class QueueRunner
     ///
     /// Analytical mode calculates formulas only.
     /// Simulation mode runs the discrete-event engine.
-    /// Compare mode runs both and compares their results.
     /// </summary>
     public static RunOutput Run(
         QueueInputs i,
@@ -242,8 +237,6 @@ public static class QueueRunner
         var analytical = Analyze(i, resolved);
 
         ReplicationSummary? sim = null;
-        ComparisonResult? comparison = null;
-
         if (mode != RunMode.Analytical)
         {
             // KFC data uses recorded observations instead of generated data.
@@ -272,8 +265,6 @@ public static class QueueRunner
                     ct
                 );
             }
-
-            comparison = Compare(analytical, sim);
         }
 
         return new RunOutput
@@ -283,7 +274,6 @@ public static class QueueRunner
             Resolved = resolved,
             Analytical = analytical,
             Simulation = sim,
-            Comparison = comparison,
             Warnings = validation.Warnings
         };
     }
@@ -297,49 +287,7 @@ public static class QueueRunner
         if (i.Session is { } session)
             return session.Count;
 
-        return PoissonCountCutoff.CustomerRows(Resolve(i).Lambda);
-    }
-
-    /// <summary>
-    /// Compares analytical values against simulated averages.
-    /// Percentage error = (simulated - analytical) / analytical * 100.
-    /// </summary>
-    public static ComparisonResult Compare(
-        AnalyticalResult a,
-        ReplicationSummary s)
-    {
-        static double? Err(double? formula, double sim) =>
-            formula is { } f && Math.Abs(f) > 1e-12
-                ? (sim - f) / f * 100
-                : null;
-
-        ComparisonRow Row(
-            string name,
-            double? formula,
-            Statistics.ConfidenceInterval ci) =>
-            new(
-                name,
-                formula,
-                ci.Mean,
-                ci.HasInterval ? ci.HalfWidth : null,
-                Err(formula, ci.Mean)
-            );
-
-        double? rho = a.IsStable ? a.Rho : null;
-
-        return new ComparisonResult
-        {
-            Rows = new[]
-            {
-                Row("Utilization", rho, s.Utilization),
-                Row("P0", a.P0, s.P0),
-                Row("P(wait)", a.PWait, s.PWait),
-                Row("L", a.L, s.L),
-                Row("Lq", a.Lq, s.Lq),
-                Row("W", a.W, s.W),
-                Row("Wq", a.Wq, s.Wq)
-            }
-        };
+        return Math.Max(InputValidator.MinimumGeneratedCustomers, PoissonCountCutoff.CustomerRows(Resolve(i).Lambda));
     }
 
     /// <summary>

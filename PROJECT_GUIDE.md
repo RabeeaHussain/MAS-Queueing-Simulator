@@ -4,9 +4,9 @@ This guide explains the project from the user's action in the dashboard to the q
 
 ## 1. What the project does
 
-QUEUE LAB is a Windows Forms application for studying single-server and multi-server queues. A user selects a queue model, provides arrival rate `λ` and service rate `μ`, and chooses **Analytical**, **Simulation**, or **Compare** mode.
+QUEUE LAB is a Windows Forms application for studying single-server and multi-server queues. A user selects a queue model, provides arrival rate `λ` and service rate `μ`, and chooses **Analytical** or **Simulation** mode.
 
-The analytical side evaluates queueing formulas. The simulation side generates or replays customer events over time and estimates the same performance measures from the resulting timeline. Compare mode presents both so that the approximation and finite-run error can be seen.
+The analytical side evaluates queueing formulas. The simulation side generates or replays customer events over time and estimates performance measures from the resulting timeline. The two modes can be run separately.
 
 The application supports:
 
@@ -28,7 +28,7 @@ In Kendall notation, **M** means memoryless/Poisson arrivals or exponential serv
 | [`QueueingSuite.App/Program.cs`](./QueueingSuite.App/Program.cs#L31) | Starts the WinForms message loop. |
 | [`QueueingSuite.App/MainForm.cs`](./QueueingSuite.App/MainForm.cs#L32) | Builds the window, connects UI events, runs work, and sends results to display controls. |
 | [`QueueingSuite.App/Controls/SidebarPanel.cs`](./QueueingSuite.App/Controls/SidebarPanel.cs#L658) | Reads dashboard choices and builds `QueueInputs`, including automatic customer count and fitted CVs. |
-| [`QueueingSuite.Core/QueueRunner.cs`](./QueueingSuite.Core/QueueRunner.cs#L54) | Resolves inputs, selects the analytical formula, configures/runs the simulator, and compares outputs. |
+| [`QueueingSuite.Core/QueueRunner.cs`](./QueueingSuite.Core/QueueRunner.cs#L54) | Resolves inputs, selects the analytical formula, and configures/runs the simulator. |
 | [`QueueingSuite.Core/Analytical/`](./QueueingSuite.Core/Analytical/) | Implements queueing formulas and the Poisson row-count cutoff. |
 | [`QueueingSuite.Core/Simulation/SimulationEngine.cs`](./QueueingSuite.Core/Simulation/SimulationEngine.cs#L49) | Runs the discrete-event simulation. |
 | [`QueueingSuite.Core/Simulation/Distributions.cs`](./QueueingSuite.Core/Simulation/Distributions.cs#L270) | Implements random sampling and distribution construction. |
@@ -50,7 +50,6 @@ Run button
   -> Resolve model/distributions
   -> Analyze selected queue model
   -> Run SimulationEngine (unless Analytical mode)
-  -> Compare, if requested
   -> MainForm.Show()
   -> results, charts, animation, customer table
 ```
@@ -61,11 +60,11 @@ Run button
 2. **Button wiring.** The Run button is connected to `RunAsync`, Cancel calls the active cancellation token, and mode/input changes update the UI at [MainForm.cs line 84](./QueueingSuite.App/MainForm.cs#L84).
 3. **Input conversion.** [`SidebarPanel.TryReadInputs`](./QueueingSuite.App/Controls/SidebarPanel.cs#L658) reads `λ`, `μ`, the selected model, and any selected data session. It creates a `QueueInputs` record; this is the boundary between the UI and Core.
 4. **Validation.** [`MainForm.RunAsync`](./QueueingSuite.App/MainForm.cs#L146) first checks text parsing and then calls [`InputValidator.Validate`](./QueueingSuite.Core/InputValidator.cs#L34). Validation checks finite positive rates, supported server counts, customer limits, warm-up, replications, and distribution parameters. It produces errors that stop a run and warnings (such as `ρ ≥ 1`) that allow simulation to continue.
-5. **Thread choice.** Analytical calculations run directly. Simulation and Compare run `QueueRunner.Run` inside `Task.Run`, so a long simulation does not block the UI; progress and cancellation are passed through at [MainForm.cs line 166](./QueueingSuite.App/MainForm.cs#L166).
-6. **Core orchestration.** [`QueueRunner.Run`](./QueueingSuite.Core/QueueRunner.cs#L218) validates again so callers outside the UI receive the same protection. It resolves distributions, computes analytical output, optionally simulates, and optionally compares.
-7. **Display.** [`MainForm.Show`](./QueueingSuite.App/MainForm.cs#L209) sends the result to the metric cards, formula table, charts, animation, customer table, and chi-square panel.
+5. **Thread choice.** Analytical calculations run directly. Simulation runs `QueueRunner.Run` inside `Task.Run`, so a long simulation does not block the UI; progress and cancellation are passed through at [MainForm.cs line 166](./QueueingSuite.App/MainForm.cs#L166).
+6. **Core orchestration.** [`QueueRunner.Run`](./QueueingSuite.Core/QueueRunner.cs#L218) validates again so callers outside the UI receive the same protection. It resolves distributions, computes analytical output, and optionally simulates.
+7. **Display.** [`MainForm.Show`](./QueueingSuite.App/MainForm.cs#L209) sends the result to the metric cards, formula table, charts, animation, and customer table.
 
-The dashboard starts in Compare mode and performs an initial run when the form is shown. Analytical mode also recalculates after input changes, using a short UI timer to avoid running on every keystroke.
+The dashboard starts in Simulation mode and performs an initial run when the form is shown. Analytical mode also recalculates after input changes, using a short UI timer to avoid running on every keystroke.
 
 ## 4. Inputs, data fitting, and automatic customer count
 
@@ -109,7 +108,7 @@ This preserves the requested mean while matching the fitted variability. The sam
 
 ### Poisson customer-row cutoff
 
-The dashboard does not use a fixed customer count for generated runs. At [`SidebarPanel.cs line 750`](./QueueingSuite.App/Controls/SidebarPanel.cs#L750), it calls [`PoissonCountCutoff.CustomerRows`](./QueueingSuite.Core/Analytical/PoissonCountCutoff.cs#L10) with `λ`. The helper finds the smallest integer `rows` such that:
+The dashboard derives a count for generated runs from [`PoissonCountCutoff.CustomerRows`](./QueueingSuite.Core/Analytical/PoissonCountCutoff.cs#L10) using `λ`. The helper finds the smallest integer `rows` such that:
 
 ```text
 P(N < rows) ≥ 0.99, where N ~ Poisson(λ)
@@ -123,11 +122,11 @@ P(N=k) = P(N=k-1) · λ/k
 
 The cumulative sum stops when it reaches the target. Since rows are numbered from one and `P(N < rows) = P(N ≤ rows-1)`, the method returns `k + 1`. For very large means, where `e^-λ` may underflow, it uses a conservative normal-tail estimate.
 
-**Example:** with `λ = 4` arrivals per time unit, the cutoff is 10 rows (covered by [`DataTests`](./QueueingSuite.Tests/DataTests.cs#L16)). The auto warm-up is `min(1000, rows / 10)`, so this example has one warm-up customer and nine counted customers. This is a cutoff over one time unit, not a promise of low statistical error; a small count can make simulated estimates noisy.
+Generated simulations use at least five customers. **Example:** with `λ = 4` arrivals per time unit, the cutoff is 10 rows (covered by [`DataTests`](./QueueingSuite.Tests/DataTests.cs#L16)). The auto warm-up is `min(1000, rows / 10)`, so this example has one warm-up customer and nine counted customers. This is a cutoff over one time unit, not a promise of low statistical error; a small count can make simulated estimates noisy.
 
 When replaying a selected KFC session, the simulator uses the number of rows in that recorded session instead of a Poisson-generated count. The dashboard path sets that count, warm-up, and session in [`SidebarPanel.TryReadInputs`](./QueueingSuite.App/Controls/SidebarPanel.cs#L747).
 
-> **Automatic customer counts:** when a `QueueInputs` or `SimulationConfig` caller omits `Customers`, its default is zero and Core calculates the row count from the 99% Poisson cumulative cutoff using the resolved arrival rate. Explicit positive counts are preserved. Session replay uses the recorded session row count.
+> **Automatic customer counts:** when a `QueueInputs` or `SimulationConfig` caller omits `Customers`, its default is zero and Core calculates the row count from the 99% Poisson cumulative cutoff using the resolved arrival rate, with a five-customer minimum for generated runs. Explicit generated counts below five are rejected. Session replay uses the recorded session row count.
 
 ## 5. Analytical formulas
 
@@ -314,7 +313,7 @@ Time-weighted `L` and `Lq` are accumulated in [`Advance`](./QueueingSuite.Core/S
 
 [`SimulationReport.Workings`](./QueueingSuite.Core/Simulation/SimulationReport.cs#L11) spells out these measurement formulas with the actual run's values. The simulation's measured `L` and `Lq` use time integrals; the analytical formulas are steady-state expectations, so they will not match exactly in a finite run.
 
-## 8. Replications, confidence intervals, and comparison
+## 8. Replications and confidence intervals
 
 [`ReplicationRunner.Run`](./QueueingSuite.Core/Simulation/ReplicationRunner.cs#L28) runs independent simulations. Replication 0 uses the base seed; later replications get mixed seeds. The first run keeps the detailed trace for the table and animation; later runs can skip trace storage to save memory.
 
@@ -325,14 +324,6 @@ mean ± t(1 - α/2, n - 1) · s / √n
 ```
 
 It uses Student's t distribution and only reports a valid interval for at least two replications. The current dashboard sets one replication internally; the Core API supports more.
-
-[`QueueRunner.Compare`](./QueueingSuite.Core/QueueRunner.cs#L288) computes percent error as:
-
-```text
-100 · (simulated - analytical) / analytical
-```
-
-If the analytical result is missing/unstable or is effectively zero, the percent error is left blank rather than producing a misleading number.
 
 ## 9. KFC data mode
 
@@ -349,12 +340,11 @@ The `KFC data` tab displays the fitted sessions and compares trace results with 
 
 The tabs are registered in [`MainForm`](./QueueingSuite.App/MainForm.cs#L67). After a run:
 
-- **Results & formulas:** [`ResultsPanel.ShowRun`](./QueueingSuite.App/Controls/ResultsPanel.cs#L86) displays analytical values, simulation values, comparison error, warnings, and formula workings.
+- **Results & formulas:** [`ResultsPanel.ShowRun`](./QueueingSuite.App/Controls/ResultsPanel.cs#L86) displays analytical or simulation values, warnings, and formula workings.
 - **Queue animation:** replays `SimEvent` entries recorded by the simulator. The log has a configured maximum; a truncated animation log does not mean customer statistics were truncated.
 - **Charts:** [`ChartsPanel.ShowRun`](./QueueingSuite.App/Controls/ChartsPanel.cs#L77) creates Lq-versus-utilization, Wq convergence, queue-length, waiting-time histogram, and server-utilization plots. The Lq curve comes from [`QueueRunner.LqVsRho`](./QueueingSuite.Core/QueueRunner.cs#L330).
 - **Customers:** [`CustomersPanel`](./QueueingSuite.App/Controls/CustomersPanel.cs#L8) displays the first chosen number of rows; this display limit does **not** change how many customers were simulated.
-- **CSV export:** [`SimulationReport.WriteCsv`](./QueueingSuite.Core/Simulation/SimulationReport.cs#L36) writes run metadata and comparison results followed by the full first-replication customer trace.
-- **Chi-square:** [`ChiSquareTest`](./QueueingSuite.Core/Statistics/ChiSquareTest.cs#L42) uses Pearson's statistic `χ²=Σ(O-E)²/E`, degrees of freedom `k-1-m`, and merges cells until expected counts are at least 5. The tests cover generator validity, KFC data fit, and simulated-vs-theory state probabilities. “Fail to reject” means there is not enough evidence against the hypothesis; it does not prove the distribution is correct.
+- **CSV export:** [`SimulationReport.WriteCsv`](./QueueingSuite.Core/Simulation/SimulationReport.cs#L36) writes run metadata followed by the full first-replication customer trace.
 
 ## 11. Worked viva example: M/M/1, λ=4, μ=6
 
@@ -378,7 +368,7 @@ For generated data, the default `λ=4` gives a Poisson cutoff of 10 rows. One ro
 ## 12. Useful viva questions and short answers
 
 **Why use both analytical formulas and simulation?**  
-Formulas give steady-state predictions under assumptions; simulation follows individual events and supports general distributions, priority behavior, and recorded traces. Compare mode shows how close a finite run is to theory.
+Formulas give steady-state predictions under assumptions; simulation follows individual events and supports general distributions, priority behavior, and recorded traces. Analytical and simulation modes can be run separately to study their results.
 
 **What is the difference between `L` and `Lq`?**  
 `L` counts everyone in the system, both waiting and in service. `Lq` counts only those waiting.
@@ -403,7 +393,7 @@ Initial customers are simulated to let the queue build to a more representative 
 
 ## 13. Implementation caveats to know
 
-- The Poisson cutoff treats `λ` as the Poisson mean over **one time unit**. It is not a requested precision or a recommended minimum sample size. At `λ=4`, it yields only 10 rows; therefore the dashboard's default simulation can be noisy.
+- The Poisson cutoff treats `λ` as the Poisson mean over **one time unit**. It is not a requested precision or a recommended sample size. At `λ=4`, it yields 10 rows; therefore the dashboard's default simulation can be noisy.
 - Both the sidebar and Core callers calculate customer rows automatically when no count is supplied. Direct `SimulationConfig` use derives λ from the mean inter-arrival time; explicit customer counts remain unchanged.
 - The GUI currently uses one replication and an internal default of two servers for multi-server models. Core validation supports up to 50 servers and the replication runner supports multiple runs.
 - The aggregate simulation metrics account for preemptive service interruptions via total service received. However, the customer-record construction at [SimulationEngine.cs line 572](./QueueingSuite.Core/Simulation/SimulationEngine.cs#L572) does not currently pass `TotalServiceTime` into `CustomerRecord`; the record's fallback `Service`/`Wait` properties are defined in [`SimulationModels.cs`](./QueueingSuite.Core/Models/SimulationModels.cs#L155). This can make individual customer-table wait/service values inaccurate for preemptive runs, even though aggregate metrics use the tracked service total.
@@ -425,4 +415,4 @@ Examples of test intent:
 - [`SimulationTests`](./QueueingSuite.Tests/SimulationTests.cs#L139): fixed-seed repeatability, warm-up, event ordering, metrics, and cancellation.
 - [`QueueRunnerTests`](./QueueingSuite.Tests/QueueRunnerTests.cs#L167): fitted KFC rates and trace replay.
 - [`DataTests`](./QueueingSuite.Tests/DataTests.cs#L16): Poisson cutoff, CSV parsing, data fitting, and trace behavior.
-- [`StatisticsTests`](./QueueingSuite.Tests/StatisticsTests.cs#L18): random-generator and chi-square behavior.
+- [`StatisticsTests`](./QueueingSuite.Tests/StatisticsTests.cs#L8): confidence intervals and descriptive statistics.

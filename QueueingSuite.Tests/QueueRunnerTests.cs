@@ -23,27 +23,24 @@ public class QueueRunnerTests
         Assert.Equal(PoissonCountCutoff.CustomerRows(4), run.Inputs.Customers);
     }
 
-    // ---------------------------------------------------------------- the acceptance scenarios from the brief
+    // ---------------------------------------------------------------- analytical and simulation modes
     [Fact]
-    public void Compare_mode_MM1_4_6()
+    public void Simulation_mode_returns_formula_and_simulation_summaries()
     {
-        var run = QueueRunner.Run(new QueueInputs { Model = ModelKind.MM1, Lambda = 4, Mu = 6, Customers = 200_000, Seed = 3, Replications = 5 }, RunMode.Compare);
+        var run = QueueRunner.Run(new QueueInputs { Model = ModelKind.MM1, Lambda = 4, Mu = 6, Customers = 200_000, Seed = 3, Replications = 5 }, RunMode.Simulation);
         Assert.Equal(2.0, run.Analytical.L!.Value, 4);
         Assert.Equal(1.3333, run.Analytical.Lq!.Value, 4);
         Assert.Equal(0.5, run.Analytical.W!.Value, 4);
         Assert.Equal(0.3333, run.Analytical.Wq!.Value, 4);
         Assert.Equal(0.6667, run.Analytical.Rho, 4);
-        var l = run.Comparison!.Row("L")!;
-        Assert.Equal(2.0, l.Analytical!.Value, 4);
-        Assert.InRange(l.PercentError!.Value, -4, 4);
-        Assert.True(l.SimHalfWidth > 0);               // 5 replications -> confidence interval
-        Assert.Equal(7, run.Comparison.Rows.Count);
+        Assert.True(run.Simulation!.L.HasInterval);     // 5 replications -> confidence interval
+        Assert.InRange(run.Simulation.L.Mean, 1.9, 2.1);
     }
 
     [Fact]
-    public void Compare_mode_MMc_4_3_c2()
+    public void Simulation_mode_supports_two_servers()
     {
-        var run = QueueRunner.Run(new QueueInputs { Model = ModelKind.MMc, Lambda = 4, Mu = 3, Servers = 2, Customers = 100_000, Seed = 1 }, RunMode.Compare);
+        var run = QueueRunner.Run(new QueueInputs { Model = ModelKind.MMc, Lambda = 4, Mu = 3, Servers = 2, Customers = 100_000, Seed = 1 }, RunMode.Simulation);
         Assert.Equal(1.0667, run.Analytical.Lq!.Value, 4);
         Assert.Equal(0.2667, run.Analytical.Wq!.Value, 4);
         Assert.Equal(2, run.Simulation!.First.ServerUtilization.Length);
@@ -55,7 +52,6 @@ public class QueueRunnerTests
     {
         var run = QueueRunner.Run(new QueueInputs { Model = ModelKind.MM1 }, RunMode.Analytical);
         Assert.Null(run.Simulation);
-        Assert.Null(run.Comparison);
         Assert.True(run.Analytical.IsStable);
     }
 
@@ -66,7 +62,7 @@ public class QueueRunnerTests
         var run = QueueRunner.Run(new QueueInputs
         {
             Model = ModelKind.MG1, Lambda = 4, Mu = 5, ServiceKind = DistributionKind.Deterministic, Customers = 50_000, Seed = 2
-        }, RunMode.Compare);
+        }, RunMode.Simulation);
         Assert.Equal(1.6, run.Analytical.Lq!.Value, 4);
         Assert.Equal(0.2, run.Resolved.MeanService, 9);
         Assert.All(run.Simulation!.First.Customers.Take(100), c => Assert.Equal(0.2, c.Service, 9));
@@ -98,7 +94,7 @@ public class QueueRunnerTests
         Assert.Equal(1.0 / 6, r.MeanService, 9);
         Assert.Equal(0.25, r.Ca2, 9);                      // Erlang-4: CV^2 = 1/4
         Assert.Equal(0.09, r.Cs2, 9);
-        var run = QueueRunner.Run(inputs, RunMode.Compare);
+        var run = QueueRunner.Run(inputs, RunMode.Simulation);
         Assert.False(run.Analytical.IsExact);              // labelled as approximation
         Assert.Contains("Approximation", run.Analytical.Method);
         Assert.InRange(run.Simulation!.First.Utilization, 0.80, 0.86);   // rho = 5/6
@@ -124,15 +120,11 @@ public class QueueRunnerTests
             var validation = InputValidator.Validate(inputs);
             Assert.True(validation.IsValid);
             Assert.Contains(validation.Warnings, w => w.Contains("unstable"));
-            var run = QueueRunner.Run(inputs, RunMode.Compare);
+            var run = QueueRunner.Run(inputs, RunMode.Simulation);
             Assert.False(run.Analytical.IsStable);
             Assert.Null(run.Analytical.Lq);
             Assert.True(double.IsFinite(run.Simulation!.First.Lq));
-            foreach (var row in run.Comparison!.Rows)
-            {
-                Assert.True(row.Simulated is null || double.IsFinite(row.Simulated.Value));
-                Assert.True(row.PercentError is null);     // no formula value -> no % error
-            }
+            Assert.True(double.IsFinite(run.Simulation!.First.Lq));
         }
     }
 
@@ -176,10 +168,10 @@ public class QueueRunnerTests
 
     // ---------------------------------------------------------------- KFC data mode
     [Fact]
-    public void Kfc_session1_compare_mode_uses_fitted_values_and_trace_replay()
+    public void Kfc_session1_simulation_uses_fitted_values_and_trace_replay()
     {
         var s = Sessions()[0];
-        var run = QueueRunner.Run(new QueueInputs { Model = ModelKind.MM1, Session = s }, RunMode.Compare);
+        var run = QueueRunner.Run(new QueueInputs { Model = ModelKind.MM1, Session = s }, RunMode.Simulation);
         Assert.True(run.Analytical.IsStable);
         Assert.Equal(2.108, run.Analytical.Wq!.Value, 3);
         Assert.Equal(0.6, run.Simulation!.First.Wq, 9);              // trace Wq
@@ -193,7 +185,7 @@ public class QueueRunnerTests
         var s = Sessions()[1];
         foreach (var model in new[] { ModelKind.MM1, ModelKind.MG1, ModelKind.GG1 })
         {
-            var run = QueueRunner.Run(new QueueInputs { Model = model, Session = s }, RunMode.Compare);
+            var run = QueueRunner.Run(new QueueInputs { Model = model, Session = s }, RunMode.Simulation);
             Assert.False(run.Analytical.IsStable);
             Assert.Contains("Unstable", run.Analytical.Message);
             Assert.Equal(7.2167, run.Simulation!.First.Wq, 4);
@@ -245,13 +237,13 @@ public class QueueRunnerTests
     [Fact]
     public void Csv_export_contains_results_and_every_customer()
     {
-        var run = QueueRunner.Run(new QueueInputs { Model = ModelKind.MM1, Lambda = 4, Mu = 6, Customers = 250, Seed = 5 }, RunMode.Compare);
+        var run = QueueRunner.Run(new QueueInputs { Model = ModelKind.MM1, Lambda = 4, Mu = 6, Customers = 250, Seed = 5 }, RunMode.Simulation);
         var sw = new StringWriter();
         SimulationReport.WriteCsv(sw, run);
         var lines = sw.ToString().Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
         Assert.Contains(lines, l => l.StartsWith("# Model,M/M/1"));
         Assert.Contains(lines, l => l.StartsWith("# Seed,5"));
-        Assert.Contains(lines, l => l.StartsWith("# Lq,"));
+        Assert.Contains(lines, l => l.StartsWith("# Analytical status,"));
         int header = Array.IndexOf(lines, "Customer,Arrival,ServiceStart,ServiceEnd,Wait,ServiceTime,TimeInSystem,Server,Warmup");
         Assert.True(header > 0);
         Assert.Equal(250, lines.Skip(header + 1).Count(l => l.Length > 0));

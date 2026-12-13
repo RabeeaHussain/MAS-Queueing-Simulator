@@ -5,14 +5,12 @@ using QueueingSuite.Core.Simulation;
 namespace QueueingSuite.Core.Models;
 
 /// <summary>
-/// Determines whether the application displays analytical results,
-/// simulation results, or compares both.
+/// Determines whether the application displays analytical or simulation results.
 /// </summary>
 public enum RunMode
 {
     Analytical,
-    Simulation,
-    Compare
+    Simulation
 }
 
 /// <summary>
@@ -190,27 +188,3 @@ public sealed class ResolvedModel
 }
 
 /// <summary>
-/// Stores one metric in the analytical-versus-simulation comparison table.
-/// </summary>
-public sealed record ComparisonRow(
-    string Metric,
-    double? Analytical,
-    double? Simulated,
-    double? SimHalfWidth,
-    double? PercentError
-);
-
-/// <summary>
-/// Holds all rows produced when comparing analytical and simulated results.
-/// </summary>
-public sealed class ComparisonResult
-{
-    public required IReadOnlyList<ComparisonRow> Rows { get; init; }
-
-    /// <summary>
-    /// Finds a comparison row using its metric name.
-    /// Returns null if the requested metric does not exist.
-    /// </summary>
-    public ComparisonRow? Row(string metric) =>
-        Rows.FirstOrDefault(r => r.Metric == metric);
-}

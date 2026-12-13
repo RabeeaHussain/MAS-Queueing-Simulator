@@ -30,7 +30,7 @@ public static class SimulationReport
     }
 
     /// <summary>
-    /// Writes the results and the full customer trace as one CSV file: '#' comment lines (inputs, analytical vs simulated),
+    /// Writes the inputs and full customer trace as one CSV file: '#' comment lines,
     /// a blank line, then a table with one row per customer.
     /// </summary>
     public static void WriteCsv(TextWriter w, RunOutput run)
@@ -53,12 +53,6 @@ public static class SimulationReport
             w.WriteLine($"# Replications,{sim.Replications}");
         }
         w.WriteLine($"# Analytical status,{(run.Analytical.IsStable ? run.Analytical.Method : "UNSTABLE - no steady state")}");
-        if (run.Comparison is { } cmp)
-        {
-            w.WriteLine("# Metric,Analytical,Simulated,Percent error");
-            foreach (var row in cmp.Rows)
-                w.WriteLine(string.Create(inv, $"# {row.Metric},{Csv(row.Analytical)},{Csv(row.Simulated)},{Csv(row.PercentError)}"));
-        }
         w.WriteLine();
         if (run.Simulation is { } s)
         {
@@ -66,8 +60,6 @@ public static class SimulationReport
             foreach (var c in s.First.Customers)
                 w.WriteLine(string.Create(inv, $"{c.Id},{c.Arrival:R},{c.Start:R},{c.End:R},{c.Wait:R},{c.Service:R},{c.TimeInSystem:R},{c.Server + 1},{(c.IsWarmup ? 1 : 0)}"));
         }
-        else w.WriteLine("# (Analytical mode: no customer trace. Run Simulation or Compare to export one.)");
+        else w.WriteLine("# (Analytical mode: no customer trace. Run Simulation to export one.)");
     }
-
-    private static string Csv(double? v) => v is { } x && double.IsFinite(x) ? x.ToString("R", CultureInfo.InvariantCulture) : "";
 }

@@ -1,8 +1,8 @@
 # QUEUE LAB – Queueing Model Simulator (C# / .NET 8 / WinForms)
 
-A desktop dashboard for **M/M/1, M/M/c, M/G/1, G/G/1, M/G/c and G/G/c** queues. For every model it shows
-**(a) the exact or approximate formulas with your numbers substituted** and **(b) a real discrete-event simulation**,
-side by side, with animated queue layout, charts and chi-square validation. It also fits the KFC measurements and
+A desktop dashboard for **M/M/1, M/M/c, M/G/1, G/G/1, M/G/c and G/G/c** queues. It shows
+analytical formulas or discrete-event simulation results, with animated queue layout and charts. Generated runs use
+at least five customers. It also fits the KFC measurements and
 replays them through the same models.
 
 *Course: Modeling & Simulation / Queueing Theory.*  Windows only (WinForms).
@@ -20,7 +20,7 @@ For a source-linked walkthrough of the simulator, formulas, data fitting, and vi
 ## 1. Quick start
 
 Requirements: Windows 10/11 and the **.NET 8 SDK** (a newer SDK also works – the projects target `net8.0`).
-Free NuGet packages only: OxyPlot.WindowsForms (charts), MathNet.Numerics (chi-square / t quantiles), xUnit (tests).
+Free NuGet packages only: OxyPlot.WindowsForms (charts), MathNet.Numerics (distribution moments / t quantiles), xUnit (tests).
 
 ```bat
 :: open a terminal in the QueueingSuite folder
@@ -44,10 +44,10 @@ QueueingSuite.sln
   QueueingSuite.Core/        class library, net8.0, NO WinForms dependency  (all math lives here)
     Analytical/   MM1Calculator, MMcCalculator (Erlang C), MG1Calculator (Pollaczek-Khinchine), GG1Calculator (course formula; Allen-Cunneen helper)
     Simulation/   Distributions, SimulationEngine (event list, c servers, FCFS), ReplicationRunner, SimulationReport (workings, CSV)
-    Statistics/   ChiSquareTest, SimulationValidator, ConfidenceInterval, Descriptive
+    Statistics/   ConfidenceInterval, Descriptive
     Data/         CsvDataLoader (both formats), DataSessions (fit), TraceReplay, KfcComparison
-    Models/       QueueInputs, AnalyticalResult, SimulationResult, ComparisonResult, Fmt
-    QueueRunner.cs, InputValidator.cs   what the UI calls: typed inputs -> distributions, formulas, simulation, comparison
+    Models/       QueueInputs, AnalyticalResult, SimulationResult, Fmt
+    QueueRunner.cs, InputValidator.cs   what the UI calls: typed inputs -> distributions, formulas, or simulation
   QueueingSuite.App/         WinForms dashboard (net8.0-windows): MainForm + Controls/*  (no queueing math)
   QueueingSuite.Tests/       xUnit test suite
   docs/   AUDIT.md   FORMULAS.md   TEST_REPORT.md
@@ -57,7 +57,7 @@ The two original folders (`current ui`, `all models`) are untouched. Their ideas
 ## 3. Using the dashboard
 
 ### Sidebar (dark navy)
-* **Mode** – `Analytical` (formulas only; results update as you type), `Simulation` (discrete-event run), `Compare` (both, with % error).
+* **Mode** – `Analytical` (formulas only; results update as you type) or `Simulation` (discrete-event run).
 * **Model** and the arrival rate λ and service rate μ. The selected model determines whether arrivals and service are exponential or general:
 
   | Model | Arrival process | Service process |
@@ -70,7 +70,7 @@ The two original folders (`current ui`, `all models`) are untouched. Their ideas
   | G/G/c | General; CV fitted from loaded data | General; CV fitted from loaded data |
 
   General-distribution CVs are calculated from the loaded observations on each run (sample CV = √(fitted CV²)); a zero fitted CV uses deterministic times. If no suitable observations are loaded, the app reports an error instead of substituting a fixed CV. The grey preview shows the resolved moments and utilization.
-* **Customer rows** are determined automatically for every generated model using the Poisson cumulative probability for the entered arrival rate λ: the cutoff is the smallest row count for which P(N < rows) ≥ 0.99, treating λ as the mean over one time unit. The limit is 2 000 000 rows. Warm-up is capped at 1 000 customers and scaled down to at most 10% of the run so small cutoffs remain valid.
+* **Customer rows** are determined automatically for every generated model using the Poisson cumulative probability for the entered arrival rate λ: the cutoff is the smallest row count for which P(N < rows) ≥ 0.99, treating λ as the mean over one time unit, with a minimum of 5 generated customers. The limit is 2 000 000 rows. Warm-up is capped at 1 000 customers and scaled down to at most 10% of the run so small cutoffs remain valid.
   Core callers that omit `Customers` get the same automatic count (zero means automatic); explicit positive counts are preserved. Session replay uses the recorded session row count.
 * **Use KFC data** – λ and μ are fitted from the chosen session, and *Simulation* replays that session's recorded customer rows instead of generating synthetic customers.
 * **Run** (Enter also runs) and **Cancel**. Runs happen on a worker thread with a progress bar; the window never freezes.
@@ -79,7 +79,7 @@ The two original folders (`current ui`, `all models`) are untouched. Their ideas
 ### Top: the six metric cards
 Utilization (%), L, Lq, W, Wq, Customers served – plus a strip with ρ, P0, P(wait), the seed and a badge:
 **EXACT** (M/M/1, M/M/c, M/G/1), an approximation badge for G/G/1, M/G/c and G/G/c, or **UNSTABLE**.
-Analytical mode shows the formula value; Simulation mode shows the simulated value (± CI); Compare mode shows the simulated value with the formula and % error underneath.
+Analytical mode shows formula values; Simulation mode shows simulated values (± CI when using replications).
 
 ### Tabs
 1. **Results & formulas** – table (Measure | Analytical | Simulated | % error; green ≤ 3 %, amber ≤ 10 %) and the **Formula workings** panel:
@@ -88,10 +88,9 @@ Analytical mode shows the formula value; Simulation mode shows the simulated val
    and show the customer number. Play / Pause / Step / Restart and a speed slider replay the simulation's own event log. The log is capped at 30 000 events (≈ 10 000 customers).
 3. **Charts** – (a) Lq vs ρ with the operating point (and the simulated point), (b) running mean of Wq vs customer number with the formula as a dashed line,
    (c) number in queue over time (step plot), (d) waiting-time histogram, (e) per-server utilization (M/M/c).
-4. **Chi-square tests** – see §6.
-5. **Customers** – the first N customers (N adjustable) with arrival, start, wait, service, end, time in system and server;
+4. **Customers** – the first N customers (N adjustable) with arrival, start, wait, service, end, time in system and server;
    **Export CSV…** writes the inputs, the analytical-vs-simulated table (as `#` comment lines) and the **full** customer trace.
-6. **KFC data** – loaded file, fitted λ, μ, ρ, Ca², Cs² for Session 1 / Session 2 / All, and every model side by side with the trace replay
+5. **KFC data** – loaded file, fitted λ, μ, ρ, Ca², Cs² for Session 1 / Session 2 / All, and every model side by side with the trace replay
    (unstable sessions are marked in red). `Open CSV…` loads either file format; `Use in dashboard` sends a session to the sidebar.
 
 ## 4. The models – assumptions and how to read the results
@@ -127,22 +126,11 @@ Queue 1 is the single-server queue the models are fitted to: λ = 1/mean arrival
 The replay of the recorded rows gives Wq = 0.60 min for Session 1 while the recorded `WaitQ1` column averages 1.60 min: the file lists only a sample of the customers
 (80 of 96 IDs), the missing customers also used the server. Both numbers are shown on the KFC tab.
 
-## 6. Chi-square validation (how to read it)
-Pick the test, α (default 0.05), then **Run test**. You get a verdict (green = *fail to reject H0*, red = *reject H0*, amber = test not possible),
-χ², df = bins − 1 − (estimated parameters), the critical value, the p-value, the observed / expected / (O−E)²/E table and a bar chart.
-Reject H0 when χ² > critical value (p < α). "Fail to reject" means *no evidence against* the distribution, not proof.
-
-1. **Generator validity – inter-arrival times** and 2. **– service times**: are the simulation's random numbers really from the intended distribution (Exponential, Uniform, Normal, Gamma, Erlang)? Needs a simulation run.
-3. **Data fit – KFC inter-arrival times** and 4. **– service times** ~ Exponential: justifies (or not) M/M/1 for the data. Honest result: it **rejects** for Session 2 and All data
-   (service times are almost constant), and Session 1 has too few points for a powerful test.
-5. **Simulation vs theory P(n)** (M/M/1, M/M/c): compares the simulated time-in-state distribution with the analytical P(n). Because queue states are autocorrelated the test uses an *effective*
-   sample size (customers ÷ spacing); *auto* spacing is calibrated so a correct model is rejected only ≈ 5 % of the time (`docs/TEST_REPORT.md` §D).
-
-## 7. Known limitations / open points
+## 6. Known limitations / open points
 * Windows + .NET 8 only (WinForms). No PDF report (optional stretch not done); results export to CSV instead.
 * Normal service/arrival times are truncated at 0; for large CV the actual mean differs from the typed one (a warning says so and the formulas use the actual moments).
 * The event log (animation) is capped at 30 000 events; charts and tables use the whole run.
 * Maximum 2 000 000 customers per run and 50 000 000 in total with replications (memory).
-* G/G/1 uses an approximation (see §4). The chi-square P(n) test is conservative for ρ ≥ 0.9 with few customers (needs more data).
+* G/G/1 uses an approximation (see §4).
 * Single-run noise is real: use replications for tight agreement (see the test report).
 

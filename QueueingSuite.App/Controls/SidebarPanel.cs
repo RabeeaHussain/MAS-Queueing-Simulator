@@ -62,7 +62,7 @@ internal sealed class SidebarPanel : Panel
         new(DistributionKind.Empirical, "Empirical (KFC data)")
     };
 
-    private readonly Button[] modeButtons = new Button[3];
+    private readonly Button[] modeButtons = new Button[2];
 
     private readonly ComboBox modelBox = new()
     {
@@ -179,7 +179,7 @@ internal sealed class SidebarPanel : Panel
     public event EventHandler? InputsChanged;
     public event EventHandler? ModeChanged;
 
-    public RunMode Mode { get; private set; } = RunMode.Compare;
+    public RunMode Mode { get; private set; } = RunMode.Simulation;
 
     public SidebarPanel()
     {
@@ -271,11 +271,10 @@ internal sealed class SidebarPanel : Panel
         string[] modeNames =
         {
             "Analytical",
-            "Simulation",
-            "Compare"
+            "Simulation"
         };
 
-        for (int k = 0; k < 3; k++)
+        for (int k = 0; k < modeButtons.Length; k++)
         {
             int index = k;
 
@@ -283,11 +282,11 @@ internal sealed class SidebarPanel : Panel
                 modeNames[k],
                 Theme.NavyLight,
                 Color.White,
-                80,
+                112,
                 32
             );
 
-            b.Location = new Point(k * 82, 0);
+            b.Location = new Point(k * 116, 0);
             b.Font = Theme.Font(8.5f, FontStyle.Bold);
 
             b.Click += (_, _) => SetMode((RunMode)index);
@@ -460,7 +459,7 @@ internal sealed class SidebarPanel : Panel
         cancelButton.Click += (_, _) =>
             CancelClicked?.Invoke(this, EventArgs.Empty);
 
-        SetMode(RunMode.Compare, raise: false);
+        SetMode(RunMode.Simulation, raise: false);
         ApplyVisibility();
     }
 
@@ -557,7 +556,7 @@ internal sealed class SidebarPanel : Panel
     {
         Mode = mode;
 
-        for (int k = 0; k < 3; k++)
+        for (int k = 0; k < modeButtons.Length; k++)
         {
             bool on = (int)mode == k;
 
@@ -571,8 +570,7 @@ internal sealed class SidebarPanel : Panel
         runButton.Text = mode switch
         {
             RunMode.Analytical => "Calculate",
-            RunMode.Simulation => "Run Simulation",
-            _ => "Run & Compare"
+            _ => "Run Simulation"
         };
 
         if (raise)
@@ -747,7 +745,7 @@ internal sealed class SidebarPanel : Panel
         };
 
         // Build the input object passed to QueueRunner.
-        int customers = session?.Count ?? PoissonCountCutoff.CustomerRows(lambda);
+        int customers = session?.Count ?? Math.Max(InputValidator.MinimumGeneratedCustomers, PoissonCountCutoff.CustomerRows(lambda));
         int warmup = session is null
             ? Math.Min(InternalWarmupCustomers, customers / 10)
             : 0;

@@ -26,6 +26,7 @@ public static class InputValidator
 {
     // Maximum number of customers allowed in a single simulation.
     public const int MaxCustomers = 2_000_000;
+    public const int MinimumGeneratedCustomers = 5;
 
     /// <summary>
     /// Checks all user inputs and returns readable validation messages.
@@ -133,9 +134,9 @@ public static class InputValidator
 
         if (customerCountAvailable)
         {
-            if (customers < 1)
+            if (!kfc && customers < MinimumGeneratedCustomers)
             {
-                v.Errors.Add("Number of customers must be at least 1.");
+                v.Errors.Add($"Number of generated customers must be at least {MinimumGeneratedCustomers}.");
             }
             else if (customers > MaxCustomers)
             {

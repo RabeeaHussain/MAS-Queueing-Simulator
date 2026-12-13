@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Used ONLY for special functions: chi-square CDF/quantile, Student-t quantile, normal/gamma CDF. -->
+    <!-- Special functions for truncated-normal moments and Student-t confidence intervals. -->
     <PackageReference Include="MathNet.Numerics" Version="5.0.0" />
   </ItemGroup>
 

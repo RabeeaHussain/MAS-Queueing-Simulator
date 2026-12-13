@@ -16,9 +16,6 @@ public interface IDistribution
     /// <summary>Squared coefficient of variation Var/Mean^2 (0 when the mean is 0).</summary>
     double Cv2 { get; }
     double Sample(Random rng);
-    /// <summary>True when <see cref="Cdf"/> is a closed-form theoretical CDF (needed by chi-square generator tests).</summary>
-    bool HasCdf { get; }
-    double Cdf(double x);
     /// <summary>Rewinds stateful generators (trace replay) so a run is repeatable. No-op for random distributions.</summary>
     void Reset();
 }
@@ -30,8 +27,6 @@ public abstract class DistributionBase : IDistribution
     public abstract double Variance { get; }
     public double Cv2 => Mean > 0 ? Variance / (Mean * Mean) : 0;
     public abstract double Sample(Random rng);
-    public virtual bool HasCdf => true;
-    public abstract double Cdf(double x);
     public virtual void Reset() { }
     public override string ToString() => Name;
 
@@ -52,7 +47,6 @@ public sealed class ExponentialDistribution : DistributionBase
     public override double Mean => 1 / Rate;
     public override double Variance => 1 / (Rate * Rate);
     public override double Sample(Random rng) => -Math.Log(1.0 - U(rng)) / Rate;
-    public override double Cdf(double x) => x <= 0 ? 0 : 1 - Math.Exp(-Rate * x);
 }
 
 /// <summary>Deterministic (constant) value, e.g. the "D" of M/D/1. Variance 0.</summary>
@@ -68,8 +62,6 @@ public sealed class DeterministicDistribution : DistributionBase
     public override double Mean => Value;
     public override double Variance => 0;
     public override double Sample(Random rng) => Value;
-    public override bool HasCdf => false;       // a point mass has no continuous CDF
-    public override double Cdf(double x) => x < Value ? 0 : 1;
 }
 
 /// <summary>Uniform(a,b): X = a + (b-a)U. Mean (a+b)/2, variance (b-a)^2/12.</summary>
@@ -87,7 +79,6 @@ public sealed class UniformDistribution : DistributionBase
     public override double Mean => (A + B) / 2;
     public override double Variance => (B - A) * (B - A) / 12;
     public override double Sample(Random rng) => A + (B - A) * U(rng);
-    public override double Cdf(double x) => x <= A ? 0 : x >= B ? 1 : (x - A) / (B - A);
 }
 
 /// <summary>
@@ -128,8 +119,6 @@ public sealed class TruncatedNormalDistribution : DistributionBase
             if (x >= 0) return x;
         }
     }
-    public override double Cdf(double x) =>
-        x <= 0 ? 0 : (Normal.CDF(Mu, Sigma, x) - (1 - _z)) / _z;
 }
 
 /// <summary>
@@ -174,7 +163,6 @@ public sealed class GammaDistribution : DistributionBase
                 return d * v * Scale * boost;
         }
     }
-    public override double Cdf(double x) => x <= 0 ? 0 : Gamma.CDF(Shape, 1 / Scale, x);
 }
 
 /// <summary>
@@ -200,7 +188,6 @@ public sealed class ErlangDistribution : DistributionBase
         for (int i = 0; i < K; i++) sum += -Math.Log(1.0 - U(rng));
         return sum * MeanValue / K;
     }
-    public override double Cdf(double x) => x <= 0 ? 0 : Gamma.CDF(K, K / MeanValue, x);
 }
 
 /// <summary>Bootstrap sampler: draws uniformly (with replacement) from observed data. Mean/variance are the sample's.</summary>
@@ -223,8 +210,6 @@ public sealed class EmpiricalDistribution : DistributionBase
     public override double Mean => _mean;
     public override double Variance => _variance;
     public override double Sample(Random rng) => _values[rng.Next(_values.Length)];
-    public override bool HasCdf => false;
-    public override double Cdf(double x) => _values.Count(v => v <= x) / (double)_values.Length;
 }
 
 /// <summary>
@@ -249,8 +234,6 @@ public sealed class SequenceDistribution : DistributionBase
     public override double Mean => _mean;
     public override double Variance => _variance;
     public override double Sample(Random rng) => _values[_next++ % _values.Length];
-    public override bool HasCdf => false;
-    public override double Cdf(double x) => _values.Count(v => v <= x) / (double)_values.Length;
     public override void Reset() => _next = 0;
 }
 

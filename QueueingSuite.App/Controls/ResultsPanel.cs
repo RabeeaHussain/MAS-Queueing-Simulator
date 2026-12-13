@@ -7,7 +7,7 @@ using static QueueingSuite.Core.Models.Fmt;
 namespace QueueingSuite.App.Controls;
 
 /// <summary>
-/// "Results" tab: the analytical-vs-simulated table (columns shown depend on the mode), a banner for warnings /
+/// "Results" tab: the analytical or simulated results table, a banner for warnings /
 /// instability, and the "Formula workings" panel with the typed numbers substituted into every formula.
 /// </summary>
 internal sealed class ResultsPanel : UserControl
@@ -29,13 +29,10 @@ internal sealed class ResultsPanel : UserControl
         grid.Columns.Add("measure", "Measure");
         grid.Columns.Add("formula", "Analytical (formula)");
         grid.Columns.Add("sim", "Simulated");
-        grid.Columns.Add("err", "% error");
-        grid.Columns[0].FillWeight = 26;
-        grid.Columns[1].FillWeight = 24;
-        grid.Columns[2].FillWeight = 32;
-        grid.Columns[3].FillWeight = 18;
+        grid.Columns[0].FillWeight = 30;
+        grid.Columns[1].FillWeight = 32;
+        grid.Columns[2].FillWeight = 38;
         grid.Columns[0].MinimumWidth = 110;
-        grid.Columns[3].MinimumWidth = 84;
         foreach (DataGridViewColumn c in grid.Columns) c.SortMode = DataGridViewColumnSortMode.NotSortable;
         grid.DefaultCellStyle.Font = Theme.Font(10f);
         grid.RowTemplate.Height = 30;
@@ -89,45 +86,31 @@ internal sealed class ResultsPanel : UserControl
         var mode = run.Mode;
         grid.Columns["formula"]!.Visible = mode != RunMode.Simulation;
         grid.Columns["sim"]!.Visible = mode != RunMode.Analytical;
-        grid.Columns["err"]!.Visible = mode == RunMode.Compare;
         grid.Columns["sim"]!.HeaderText = run.Simulation?.Replications > 1 ? "Simulated (mean ± 95% CI)" : run.Inputs.UsesKfcData ? "Trace replay (data)" : "Simulated";
 
         // ---- table ----
         grid.Rows.Clear();
-        var rows = new List<(string Name, double? Formula, double? Sim, double? Half, double? Err, bool Percent)>();
-        if (run.Comparison is { } cmp)
+        var sim = run.Simulation;
+        var rows = new[]
         {
-            foreach (var r in cmp.Rows)
-                rows.Add((MeasureName(r.Metric), r.Analytical, r.Simulated, r.SimHalfWidth, r.PercentError, r.Metric == "Utilization"));
-        }
-        else
-        {
-            rows.Add((MeasureName("Utilization"), a.IsStable ? a.Rho : null, null, null, null, true));
-            rows.Add((MeasureName("P0"), a.P0, null, null, null, false));
-            rows.Add((MeasureName("P(wait)"), a.PWait, null, null, null, false));
-            rows.Add((MeasureName("L"), a.L, null, null, null, false));
-            rows.Add((MeasureName("Lq"), a.Lq, null, null, null, false));
-            rows.Add((MeasureName("W"), a.W, null, null, null, false));
-            rows.Add((MeasureName("Wq"), a.Wq, null, null, null, false));
-        }
+            (Name: "Utilization ρ", Formula: a.IsStable ? a.Rho : (double?)null, Sim: sim?.Utilization.Mean, Half: sim is { Utilization.HasInterval: true } ? sim.Utilization.HalfWidth : (double?)null, Percent: true),
+            (Name: "P0 (empty)", Formula: a.P0, Sim: sim?.P0.Mean, Half: sim is { P0.HasInterval: true } ? sim.P0.HalfWidth : (double?)null, Percent: false),
+            (Name: "P(wait)", Formula: a.PWait, Sim: sim?.PWait.Mean, Half: sim is { PWait.HasInterval: true } ? sim.PWait.HalfWidth : (double?)null, Percent: false),
+            (Name: "L (in system)", Formula: a.L, Sim: sim?.L.Mean, Half: sim is { L.HasInterval: true } ? sim.L.HalfWidth : (double?)null, Percent: false),
+            (Name: "Lq (in queue)", Formula: a.Lq, Sim: sim?.Lq.Mean, Half: sim is { Lq.HasInterval: true } ? sim.Lq.HalfWidth : (double?)null, Percent: false),
+            (Name: "W (in system)", Formula: a.W, Sim: sim?.W.Mean, Half: sim is { W.HasInterval: true } ? sim.W.HalfWidth : (double?)null, Percent: false),
+            (Name: "Wq (in queue)", Formula: a.Wq, Sim: sim?.Wq.Mean, Half: sim is { Wq.HasInterval: true } ? sim.Wq.HalfWidth : (double?)null, Percent: false)
+        };
         foreach (var r in rows)
         {
             string formula = r.Formula is { } f ? Value(f, r.Percent) : a.IsStable ? "n/a (no formula)" : "unstable";
             string simText = r.Sim is { } s ? Value(s, r.Percent) + (r.Half is { } h ? $" ± {Value(h, r.Percent)}" : "") : "—";
-            string err = r.Err is { } e ? $"{e:+0.00;-0.00}%" : "—";
-            int idx = grid.Rows.Add(r.Name, formula, simText, err);
-            if (r.Err is { } er)
-            {
-                var cell = grid.Rows[idx].Cells["err"];
-                double abs = Math.Abs(er);
-                cell.Style.ForeColor = abs <= 3 ? Theme.GoodInk : abs <= 10 ? Theme.WarnInk : Theme.BadInk;
-                cell.Style.Font = Theme.Font(10f, FontStyle.Bold);
-            }
+            int idx = grid.Rows.Add(r.Name, formula, simText);
             if (!a.IsStable && r.Formula is null)
                 grid.Rows[idx].Cells["formula"].Style.ForeColor = Theme.BadInk;
         }
         tableNote.Text = a.IsStable
-            ? $"Formulas: {a.Method}. " + (mode == RunMode.Compare ? "% error = (simulated − formula) / formula (green ≤ 3%, amber ≤ 10%). A single run can be noisy: raise customers or replications to tighten it." : "")
+            ? $"Formulas: {a.Method}. A single simulation can be noisy; increase customers or replications to tighten the estimate."
             : "Formulas need ρ < 1. The simulation / trace is still shown (the queue keeps growing, so its averages depend on run length).";
 
         // ---- banner ----
@@ -146,14 +129,14 @@ internal sealed class ResultsPanel : UserControl
             text.Add(new string('─', 60));
             text.AddRange(a.Workings.Select(w => w));
         }
-        if (mode != RunMode.Analytical && run.Simulation is { } sim)
+        if (mode != RunMode.Analytical && run.Simulation is { } simResult)
         {
             if (text.Count > 0) text.Add("");
             text.Add($"SIMULATION  –  {run.Resolved.Arrival.Name}  /  {run.Resolved.Service.Name}");
             text.Add(new string('─', 60));
-            text.AddRange(SimulationReport.Workings(sim.First));
-            if (sim.Replications > 1)
-                text.Add($"Replications: {sim.Replications}; each uses its own seed derived from {sim.BaseSeed}. Shown: mean ± t(0.975, n−1)·s/√n.");
+            text.AddRange(SimulationReport.Workings(simResult.First));
+            if (simResult.Replications > 1)
+                text.Add($"Replications: {simResult.Replications}; each uses its own seed derived from {simResult.BaseSeed}. Shown: mean ± t(0.975, n−1)·s/√n.");
             if (run.Inputs.UsesKfcData)
                 text.Add("Trace replay: recorded arrival times and service times are replayed in order (FCFS), no random numbers.");
         }
@@ -169,18 +152,6 @@ internal sealed class ResultsPanel : UserControl
         banner.Height = 12 + 20 * lines.Count + (lines.Count > 1 ? 0 : 6);
         banner.Visible = true;
     }
-
-    private static string MeasureName(string metric) => metric switch
-    {
-        "Utilization" => "Utilization ρ",
-        "P0" => "P0 (empty)",
-        "P(wait)" => "P(wait)",
-        "L" => "L (in system)",
-        "Lq" => "Lq (in queue)",
-        "W" => "W (in system)",
-        "Wq" => "Wq (in queue)",
-        _ => metric
-    };
 
     private static string Value(double v, bool percent) =>
         percent ? (v * 100).ToString("F2", CultureInfo.InvariantCulture) + " %" : v.ToString("F4", CultureInfo.InvariantCulture);

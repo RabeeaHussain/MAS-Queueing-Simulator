@@ -212,7 +212,8 @@ public static class TraceReplay
             Seed = 0,
 
             // Preserve the original customer IDs from the recorded session.
-            CustomerIds = rows.Select(r => r.Id).ToList()
+            CustomerIds = rows.Select(r => r.Id).ToList(),
+            IsTraceReplay = true
         };
 
         return SimulationEngine.Run(cfg, progress, ct);

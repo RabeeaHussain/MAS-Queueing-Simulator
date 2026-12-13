@@ -73,7 +73,7 @@ internal sealed class CustomersPanel : UserControl
         var sim = run?.Simulation?.First;
         if (sim is null)
         {
-            info.Text = run is null ? "Run a simulation to see individual customers." : "Analytical mode has no customers. Run Simulation or Compare.";
+            info.Text = run is null ? "Run a simulation to see individual customers." : "Analytical mode has no customers. Select Simulation mode to view customer details.";
             exportButton.Enabled = run is not null;
             return;
         }

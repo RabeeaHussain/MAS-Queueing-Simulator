@@ -8,8 +8,7 @@ namespace QueueingSuite.App.Controls;
 
 /// <summary>
 /// The six white metric cards (Utilization %, L, Lq, W, Wq, Customers Served) plus a one-line strip with ρ, P0, P(wait)
-/// and an exact / approximation / unstable badge. Which numbers appear depends on the mode:
-/// Analytical = formulas, Simulation = simulated (± 95% CI when replicated), Compare = simulated with the formula underneath.
+/// and an exact / approximation / unstable badge. Analytical mode shows formulas; Simulation mode shows simulated estimates.
 /// </summary>
 internal sealed class MetricCards : Panel
 {
@@ -87,7 +86,6 @@ internal sealed class MetricCards : Panel
         var a = run.Analytical;
         var sim = run.Simulation;
         var mode = run.Mode;
-        var cmp = run.Comparison;
 
         // ---- values ----
         var vals = new (string? Analytical, string? Simulated, string? Ci)[6];
@@ -97,8 +95,6 @@ internal sealed class MetricCards : Panel
         vals[3] = (Num(a.W, 3), sim is null ? null : sim.W.Mean.ToString("F3", CultureInfo.InvariantCulture), CiText(sim?.W, 1, 3));
         vals[4] = (Num(a.Wq, 3), sim is null ? null : sim.Wq.Mean.ToString("F3", CultureInfo.InvariantCulture), CiText(sim?.Wq, 1, 3));
         vals[5] = (null, sim is null ? null : sim.CustomersServed.Mean.ToString("N0", CultureInfo.CurrentCulture), null);
-
-        string?[] errKeys = { "Utilization", "L", "Lq", "W", "Wq", null };
 
         for (int i = 0; i < 6; i++)
         {
@@ -114,13 +110,6 @@ internal sealed class MetricCards : Panel
                 case RunMode.Simulation:
                     card.Value.Text = vals[i].Simulated ?? "—";
                     card.Sub.Text = vals[i].Ci ?? (i == 5 ? "after warm-up" : "");
-                    break;
-                default: // Compare
-                    card.Value.Text = vals[i].Simulated ?? "—";
-                    if (i == 5) { card.Sub.Text = "after warm-up"; break; }
-                    string an = vals[i].Analytical is { } t ? t : "unstable";
-                    string err = errKeys[i] is { } key && cmp?.Row(key)?.PercentError is { } pe ? $"  ({pe:+0.0;-0.0}%)" : "";
-                    card.Sub.Text = $"Formula: {an}{err}" + (vals[i].Ci is { } ci ? $"\n{ci}" : "");
                     break;
             }
         }

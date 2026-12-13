@@ -67,7 +67,7 @@ public static class GG1Calculator
 
     /// <summary>
     /// Traditional Allen-Cunneen waiting-time estimate for G/G/c.
-    /// The dashboard's G/G/1 result uses the course formula above; this helper remains for comparisons.
+    /// The dashboard's G/G/1 result uses the course formula above; this helper is available for calculations.
     /// Returns null when unstable.
     /// </summary>
     public static double? AllenCunneenWq(double lambda, double meanService, double ca2, double cs2, int c)
