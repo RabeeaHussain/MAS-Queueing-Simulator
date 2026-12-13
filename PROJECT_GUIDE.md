@@ -111,7 +111,7 @@ This preserves the requested mean while matching the fitted variability. The sam
 The dashboard derives a count for generated runs from [`PoissonCountCutoff.CustomerRows`](./QueueingSuite.Core/Analytical/PoissonCountCutoff.cs#L10) using `λ`. The helper finds the smallest integer `rows` such that:
 
 ```text
-P(N < rows) ≥ 0.99, where N ~ Poisson(λ)
+P(N < rows) ≥ 0.999999, where N ~ Poisson(λ)
 ```
 
 The recurrence starts with `P(N=0)=e^-λ` and calculates each next probability as:
@@ -120,13 +120,13 @@ The recurrence starts with `P(N=0)=e^-λ` and calculates each next probability a
 P(N=k) = P(N=k-1) · λ/k
 ```
 
-The cumulative sum stops when it reaches the target. Since rows are numbered from one and `P(N < rows) = P(N ≤ rows-1)`, the method returns `k + 1`. For very large means, where `e^-λ` may underflow, it uses a conservative normal-tail estimate.
+The cumulative sum stops when it reaches the target. Since rows are numbered from one and `P(N < rows) = P(N ≤ rows-1)`, the method returns `k + 1`. For very large means, where `e^-λ` may underflow, it uses the stable Poisson CDF and binary search.
 
-Generated simulations use at least five customers. **Example:** with `λ = 4` arrivals per time unit, the cutoff is 10 rows (covered by [`DataTests`](./QueueingSuite.Tests/DataTests.cs#L16)). The auto warm-up is `min(1000, rows / 10)`, so this example has one warm-up customer and nine counted customers. This is a cutoff over one time unit, not a promise of low statistical error; a small count can make simulated estimates noisy.
+Generated simulations use at least five customers. **Example:** with `λ = 4` arrivals per time unit, the 99.9999% cutoff is 18 rows (covered by [`DataTests`](./QueueingSuite.Tests/DataTests.cs#L16)). The auto warm-up is `min(1000, rows / 10)`, so this example has one warm-up customer and 17 counted customers. The sidebar displays the 0.999999 target and achieved cumulative probability to seven decimal places. This is a cutoff over one time unit, not a promise of low statistical error; a small count can make simulated estimates noisy.
 
 When replaying a selected KFC session, the simulator uses the number of rows in that recorded session instead of a Poisson-generated count. The dashboard path sets that count, warm-up, and session in [`SidebarPanel.TryReadInputs`](./QueueingSuite.App/Controls/SidebarPanel.cs#L747).
 
-> **Automatic customer counts:** when a `QueueInputs` or `SimulationConfig` caller omits `Customers`, its default is zero and Core calculates the row count from the 99% Poisson cumulative cutoff using the resolved arrival rate, with a five-customer minimum for generated runs. Explicit generated counts below five are rejected. Session replay uses the recorded session row count.
+> **Automatic customer counts:** when a `QueueInputs` or `SimulationConfig` caller omits `Customers`, its default is zero and Core calculates the row count from the 99.9999% Poisson cumulative cutoff using the resolved arrival rate, with a five-customer minimum for generated runs. Explicit generated counts below five are rejected. Session replay uses the recorded session row count.
 
 ## 5. Analytical formulas
 
@@ -293,7 +293,7 @@ Examples of implemented samplers in [`Distributions.cs`](./QueueingSuite.Core/Si
 - Empirical: sample an observed value with replacement.
 - Sequence: return recorded values in order; used for trace replay.
 
-For the dashboard's generated runs, a blank seed means results vary between runs. Set a seed in a programmatic config to reproduce a particular simulation.
+The dashboard uses a random seed internally but does not display it. Set a seed in a programmatic config to reproduce a particular simulation.
 
 ## 7. How simulated performance measures are calculated
 
@@ -363,7 +363,7 @@ Little's law confirms `L=λW=4×0.5=2` and `Lq=λWq=4×0.3333≈1.3333`.
 
 **Simulation setup**
 
-For generated data, the default `λ=4` gives a Poisson cutoff of 10 rows. One row is warm-up, leaving nine customers in the measured averages. The simulation will use exponential gaps with mean `1/4` and exponential service durations with mean `1/6`, then estimate `L`, `Lq`, `W`, `Wq`, utilization, `P0`, and `P(wait)` from events. A small run can differ substantially from the theoretical values; this is finite-sample noise, not a different formula.
+For generated data, the default `λ=4` gives a Poisson cutoff of 18 rows. One row is warm-up, leaving 17 customers in the measured averages. The simulation will use exponential gaps with mean `1/4` and exponential service durations with mean `1/6`, then estimate `L`, `Lq`, `W`, `Wq`, utilization, `P0`, and `P(wait)` from events. A small run can differ substantially from the theoretical values; this is finite-sample noise, not a different formula.
 
 ## 12. Useful viva questions and short answers
 
@@ -393,7 +393,7 @@ Initial customers are simulated to let the queue build to a more representative 
 
 ## 13. Implementation caveats to know
 
-- The Poisson cutoff treats `λ` as the Poisson mean over **one time unit**. It is not a requested precision or a recommended sample size. At `λ=4`, it yields 10 rows; therefore the dashboard's default simulation can be noisy.
+- The Poisson cutoff treats `λ` as the Poisson mean over **one time unit**. It is not a recommended sample size. At `λ=4`, the 99.9999% cutoff yields 18 rows; therefore the dashboard's default simulation can still be noisy.
 - Both the sidebar and Core callers calculate customer rows automatically when no count is supplied. Direct `SimulationConfig` use derives λ from the mean inter-arrival time; explicit customer counts remain unchanged.
 - The GUI currently uses one replication and an internal default of two servers for multi-server models. Core validation supports up to 50 servers and the replication runner supports multiple runs.
 - The aggregate simulation metrics account for preemptive service interruptions via total service received. However, the customer-record construction at [SimulationEngine.cs line 572](./QueueingSuite.Core/Simulation/SimulationEngine.cs#L572) does not currently pass `TotalServiceTime` into `CustomerRecord`; the record's fallback `Service`/`Wait` properties are defined in [`SimulationModels.cs`](./QueueingSuite.Core/Models/SimulationModels.cs#L155). This can make individual customer-table wait/service values inaccurate for preemptive runs, even though aggregate metrics use the tracked service total.

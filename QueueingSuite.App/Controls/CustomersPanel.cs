@@ -94,7 +94,7 @@ internal sealed class CustomersPanel : UserControl
         }
         grid.Rows.AddRange(rows.ToArray());
         grid.ResumeLayout();
-        info.Text = $"Showing {n:N0} of {sim.Customers.Length:N0} customers (replication 1, seed {sim.SeedUsed}). Orange wait = the customer queued.";
+        info.Text = $"Showing {n:N0} of {sim.Customers.Length:N0} customers (replication 1). Orange wait = the customer queued.";
     }
 
     private void Export()

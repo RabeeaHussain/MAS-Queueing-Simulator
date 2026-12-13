@@ -135,7 +135,6 @@ internal sealed class MetricCards : Panel
         else parts.Add("formulas have no steady state");
         if (sim is not null)
         {
-            if (!run.Inputs.UsesKfcData) parts.Add($"seed {sim.BaseSeed}");
             if (sim.Replications > 1) parts.Add($"{sim.Replications} replications, mean ± 95% CI");
             if (run.Inputs.UsesKfcData) parts.Add($"trace replay of {run.Inputs.Session!.Name}");
         }

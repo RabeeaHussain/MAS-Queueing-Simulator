@@ -13,7 +13,7 @@ public static class SimulationReport
         double t = r.ObservedTime;
         var lines = new List<string>
         {
-            $"Discrete-event simulation: {r.Servers} server(s), FCFS, seed {r.SeedUsed}, {r.TotalCustomers:N0} customers" +
+            $"Discrete-event simulation: {r.Servers} server(s), FCFS, {r.TotalCustomers:N0} customers" +
                 (r.Warmup > 0 ? $" ({r.Warmup:N0} warm-up discarded)." : "."),
             $"Observation window T = {N(r.EndTime)} − {N(r.StartTime)} = {N(t)}",
             $"L  = ∫N(t)dt / T = {N(r.L * t)} / {N(t)} = {N(r.L)}   (time-weighted number in system)",
@@ -47,7 +47,6 @@ public static class SimulationReport
         w.WriteLine($"# Service distribution,{run.Resolved.Service.Name.Replace(',', ';')}");
         if (run.Simulation is { } sim)
         {
-            w.WriteLine($"# Seed,{sim.BaseSeed}");
             w.WriteLine($"# Customers,{sim.First.TotalCustomers}");
             w.WriteLine($"# Warmup,{sim.First.Warmup}");
             w.WriteLine($"# Replications,{sim.Replications}");

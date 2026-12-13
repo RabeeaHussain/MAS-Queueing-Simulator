@@ -349,7 +349,7 @@ internal sealed class SidebarPanel : Panel
             combo.SelectedIndex = 0;
         }
 
-        previewLabel.Size = new Size(240, 54);
+        previewLabel.Size = new Size(240, 140);
         previewLabel.Margin = new Padding(0, 0, 0, 6);
 
         flow.Controls.Add(previewLabel);
@@ -945,14 +945,24 @@ internal sealed class SidebarPanel : Panel
                     : $"λ = {N(r.Lambda)}",
 
                 $"ρ = {N(r.Rho)}   Customers = {inputs.Customers:N0}" +
-                (r.Rho >= 1 ? "   ⚠ unstable (ρ ≥ 1)" : ""),
-
-                inputs.Model is ModelKind.MG1 or ModelKind.MGc
-                    ? $"Service distribution: {inputs.ServiceKind} (CV = {N(inputs.ServiceCv)})"
-                    : inputs.Model is ModelKind.GG1 or ModelKind.GGc
-                        ? $"Arrival: {inputs.ArrivalKind} (CV = {N(inputs.ArrivalCv)}); service: {inputs.ServiceKind} (CV = {N(inputs.ServiceCv)})"
-                        : "Arrival and service distributions: Exponential"
+                (r.Rho >= 1 ? "   ⚠ unstable (ρ ≥ 1)" : "")
             };
+
+            if (inputs.UsesKfcData)
+            {
+                lines.Add("Poisson CP: not used (recorded trace)");
+            }
+            else
+            {
+                lines.Add($"Poisson CP target ≥ {PoissonCountCutoff.DefaultTargetProbability.ToString("F6", CultureInfo.InvariantCulture)}");
+                lines.Add($"Poisson CP achieved = {PoissonCountCutoff.CumulativeProbability(r.Lambda, inputs.Customers).ToString("F7", CultureInfo.InvariantCulture)}");
+            }
+
+            lines.Add(inputs.Model is ModelKind.MG1 or ModelKind.MGc
+                ? $"Service distribution: {inputs.ServiceKind} (CV = {N(inputs.ServiceCv)})"
+                : inputs.Model is ModelKind.GG1 or ModelKind.GGc
+                    ? $"Arrival: {inputs.ArrivalKind} (CV = {N(inputs.ArrivalCv)}); service: {inputs.ServiceKind} (CV = {N(inputs.ServiceCv)})"
+                    : "Arrival and service distributions: Exponential");
 
             previewLabel.ForeColor = r.Rho >= 1
                 ? Color.FromArgb(255, 190, 120)

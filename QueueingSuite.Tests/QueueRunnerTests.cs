@@ -242,7 +242,7 @@ public class QueueRunnerTests
         SimulationReport.WriteCsv(sw, run);
         var lines = sw.ToString().Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
         Assert.Contains(lines, l => l.StartsWith("# Model,M/M/1"));
-        Assert.Contains(lines, l => l.StartsWith("# Seed,5"));
+        Assert.DoesNotContain(lines, l => l.StartsWith("# Seed,"));
         Assert.Contains(lines, l => l.StartsWith("# Analytical status,"));
         int header = Array.IndexOf(lines, "Customer,Arrival,ServiceStart,ServiceEnd,Wait,ServiceTime,TimeInSystem,Server,Warmup");
         Assert.True(header > 0);
@@ -254,7 +254,7 @@ public class QueueRunnerTests
     {
         var run = QueueRunner.Run(new QueueInputs { Model = ModelKind.MMc, Lambda = 4, Mu = 3, Servers = 2, Customers = 5000, Seed = 5 }, RunMode.Simulation);
         var text = string.Join("\n", SimulationReport.Workings(run.Simulation!.First));
-        Assert.Contains("seed 5", text);
+        Assert.DoesNotContain("seed", text);
         Assert.Contains("Per-server utilization", text);
     }
 }

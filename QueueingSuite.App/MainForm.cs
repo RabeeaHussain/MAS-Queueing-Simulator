@@ -216,7 +216,7 @@ internal sealed class MainForm : Form
             RunMode.Analytical => $"{run.Inputs.Model.Label()}: formulas evaluated ({a.Method}).",
             _ when run.Inputs.UsesKfcData => $"{run.Inputs.Model.Label()}: replayed {run.Simulation!.First.CustomersServed} recorded customers of {run.Inputs.Session!.Name} in {elapsed.TotalSeconds:0.00} s.",
             _ => $"{run.Inputs.Model.Label()}: simulated {run.Simulation!.First.TotalCustomers:N0} customers" +
-                 (run.Simulation.Replications > 1 ? $" × {run.Simulation.Replications}" : "") + $" in {elapsed.TotalSeconds:0.00} s (seed {run.Simulation.BaseSeed})."
+                 (run.Simulation.Replications > 1 ? $" × {run.Simulation.Replications}" : "") + $" in {elapsed.TotalSeconds:0.00} s."
         };
         if (!a.IsStable)
             sidebar.SetStatus(what + $"\nUNSTABLE: ρ = {N(run.Resolved.Rho)} ≥ 1 – no steady-state formulas.", StatusKind.Warning);

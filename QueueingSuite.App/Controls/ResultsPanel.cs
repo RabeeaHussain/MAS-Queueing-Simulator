@@ -136,7 +136,7 @@ internal sealed class ResultsPanel : UserControl
             text.Add(new string('─', 60));
             text.AddRange(SimulationReport.Workings(simResult.First));
             if (simResult.Replications > 1)
-                text.Add($"Replications: {simResult.Replications}; each uses its own seed derived from {simResult.BaseSeed}. Shown: mean ± t(0.975, n−1)·s/√n.");
+                text.Add($"Replications: {simResult.Replications}. Shown: mean ± t(0.975, n−1)·s/√n.");
             if (run.Inputs.UsesKfcData)
                 text.Add("Trace replay: recorded arrival times and service times are replayed in order (FCFS), no random numbers.");
         }

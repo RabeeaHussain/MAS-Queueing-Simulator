@@ -68,14 +68,14 @@ The two original folders (`current ui`, `all models`) are untouched. Their ideas
   | G/G/c | General; CV fitted from loaded data | General; CV fitted from loaded data |
 
   General-distribution CVs are calculated from the loaded observations on each run (sample CV = √(fitted CV²)); a zero fitted CV uses deterministic times. If no suitable observations are loaded, the app reports an error instead of substituting a fixed CV. The grey preview shows the resolved moments and utilization.
-* **Customer rows** are determined automatically for every generated model using the Poisson cumulative probability for the entered arrival rate λ: the cutoff is the smallest row count for which P(N < rows) ≥ 0.99, treating λ as the mean over one time unit, with a minimum of 5 generated customers. The limit is 2 000 000 rows. Warm-up is capped at 1 000 customers and scaled down to at most 10% of the run so small cutoffs remain valid.
+* **Customer rows** are determined automatically for every generated model using the Poisson cumulative probability for the entered arrival rate λ: the cutoff is the smallest row count for which P(N < rows) ≥ 0.999999, treating λ as the mean over one time unit, with a minimum of 5 generated customers. The sidebar displays the 0.999999 target and achieved cumulative probability to 7 decimal places. The limit is 2 000 000 rows. Warm-up is capped at 1 000 customers and scaled down to at most 10% of the run so small cutoffs remain valid.
   Core callers that omit `Customers` get the same automatic count (zero means automatic); explicit positive counts are preserved. Session replay uses the recorded session row count.
 * **Use KFC data** – λ and μ are fitted from the chosen session, and *Simulation* replays that session's recorded customer rows instead of generating synthetic customers.
 * **Run** (Enter also runs) and **Cancel**. Runs happen on a worker thread with a progress bar; the window never freezes.
   Errors are shown in red with a specific message (e.g. `Arrival rate λ: 'abc' is not a number`); ρ ≥ 1 is a warning, not a crash.
 
 ### Top: the six metric cards
-Utilization (%), L, Lq, W, Wq, Customers served – plus a strip with ρ, P0, P(wait), the seed and a badge:
+Utilization (%), L, Lq, W, Wq, Customers served – plus a strip with ρ, P0, P(wait) and a badge:
 **EXACT** (M/M/1, M/M/c, M/G/1), an approximation badge for G/G/1, M/G/c and G/G/c, or **UNSTABLE**.
 Analytical mode shows formula values; Simulation mode shows simulated values (± CI when using replications).
 
